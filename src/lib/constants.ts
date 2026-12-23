@@ -115,7 +115,9 @@ export const GOOGLE_SHEETS_CONFIG = {
         LEGACY_TAB_NAME: "Respuestas de formulario 1",
         CHAT_SESSIONS_TAB: "CHAT_SESSIONS",
         CHAT_MESSAGES_TAB: "CHAT_MESSAGES",
-        PISO_TAB: "CONTROL_PISO"
+        PISO_TAB: "CONTROL_PISO",
+        CAJA_MOVIMIENTOS_TAB: "CAJA_MOVIMIENTOS",
+        CAJA_DIARIA_TAB: "CAJA_DIARIA"
     },
 
     // [DEVELOPMENT] Client History / View (In testing)

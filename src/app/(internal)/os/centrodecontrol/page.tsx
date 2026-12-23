@@ -13,7 +13,8 @@ import {
   History,
   Radio,
   MessageCircle,
-  Wrench
+  Wrench,
+  Wallet
 } from 'lucide-react';
 import DashboardCard from '@/components/os/DashboardCard';
 import VehicleHistoryTool from '@/components/os/VehicleHistoryTool';
@@ -54,6 +55,13 @@ export default function ControlCenter() {
             </div>
           </div>
           <div className="flex items-center gap-2.5">
+            <Link
+              href="/os/caja"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold transition-all shadow-sm"
+            >
+              <Wallet size={13} />
+              <span>Caja</span>
+            </Link>
             <Link
               href="/os/piso"
               className="flex items-center gap-1.5 px-3 py-1.5 bg-orange-50 hover:bg-orange-100 text-[#f16315] border border-orange-200 rounded-xl text-xs font-bold transition-all shadow-sm"
@@ -174,6 +182,12 @@ export default function ControlCenter() {
               description="Inspección visual de daños físicos, fotos de ingreso y registro de pertenencias."
               href="/os/inventario"
               icon={ClipboardList}
+            />
+            <DashboardCard
+              title="Control de Caja"
+              description="Control diario y semanal de efectivo en taller, cobros, gastos con recibo y corte para WhatsApp."
+              href="/os/caja"
+              icon={Wallet}
             />
             <DashboardCard
               title="Chats de WhatsApp"

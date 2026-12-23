@@ -109,6 +109,15 @@ export async function getOrCreateCajaSheets(): Promise<{
     return { movSheet, daySheet };
 }
 
+async function assertDayIsOpen(daySheet: GoogleSpreadsheetWorksheet, date: string): Promise<void> {
+    if (!date) return;
+    const rows = await daySheet.getRows();
+    const row = rows.find(r => String(r.get('Fecha') || '').trim() === date);
+    if (row && String(row.get('Estado') || '').toUpperCase().trim() === 'CERRADA') {
+        throw new Error('La caja de este día está cerrada. Reabre la caja primero para agregar o modificar movimientos.');
+    }
+}
+
 /**
  * Loads all raw movements and day records from Google Sheets and computes
  * deterministic daily carryover balances across the full timeline.
@@ -401,11 +410,13 @@ export async function addCajaMovement(input: {
     photoUrl?: string;
     registeredBy?: string;
 }): Promise<CajaMovement> {
-    const { movSheet } = await getOrCreateCajaSheets();
+    const { movSheet, daySheet } = await getOrCreateCajaSheets();
     const now = new Date();
     const date = input.date && /^\d{4}-\d{2}-\d{2}$/.test(input.date)
         ? input.date
         : getMexicoDateString(now);
+
+    await assertDayIsOpen(daySheet, date);
     const time = getMexicoTimeString(now);
     const timestamp = now.toISOString();
     const id = `mov_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -460,12 +471,15 @@ export async function updateCajaMovement(input: {
     registeredBy?: string;
     editReason?: string;
 }): Promise<{ success: boolean }> {
-    const { movSheet } = await getOrCreateCajaSheets();
+    const { movSheet, daySheet } = await getOrCreateCajaSheets();
     const rows = await movSheet.getRows();
     const targetRow = rows.find(r => String(r.get('ID') || '').trim() === input.id);
     if (!targetRow) {
         throw new Error('No se encontró el movimiento especificado.');
     }
+
+    const rowDate = String(targetRow.get('Fecha') || '').trim();
+    await assertDayIsOpen(daySheet, rowDate);
 
     const prevAmount = parseAmount(targetRow.get('Monto'));
     if (input.type) targetRow.set('Tipo', input.type === 'GASTO' ? 'GASTO' : 'COBRO');
@@ -500,12 +514,14 @@ export async function updateCajaMovement(input: {
  * Deletes a movement by ID.
  */
 export async function deleteCajaMovement(id: string): Promise<{ success: boolean }> {
-    const { movSheet } = await getOrCreateCajaSheets();
+    const { movSheet, daySheet } = await getOrCreateCajaSheets();
     const rows = await movSheet.getRows();
     const targetRow = rows.find(r => String(r.get('ID') || '').trim() === id);
     if (!targetRow) {
         throw new Error('No se encontró el movimiento para eliminar.');
     }
+    const rowDate = String(targetRow.get('Fecha') || '').trim();
+    await assertDayIsOpen(daySheet, rowDate);
     await targetRow.delete();
     return { success: true };
 }
@@ -531,6 +547,9 @@ export async function updateCajaInitialBalance(input: {
 
     // Load current ledger first so we record the exact previous effectiveInitial and autoInitial
     const { selectedDay } = await loadCajaLedger(input.date);
+    if (selectedDay.status === 'CERRADA') {
+        throw new Error('La caja de este día está cerrada. Reabre la caja primero para editar la caja inicial.');
+    }
     const { daySheet } = await getOrCreateCajaSheets();
     const rows = await daySheet.getRows();
     const existingRow = rows.find(r => String(r.get('Fecha') || '').trim() === input.date);

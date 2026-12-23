@@ -8,11 +8,24 @@ import {
 } from '@/types/caja';
 
 /**
+ * Cleans up vehicle info strings (removes redundant "Mod.", trailing bullets, or empty segments).
+ */
+export function cleanVehicleInfo(raw?: string): string {
+    if (!raw) return '';
+    return raw
+        .replace(/\bmod\.\s*/gi, '')
+        .split(/[•·|]/)
+        .map(part => part.trim())
+        .filter(Boolean)
+        .join(' · ');
+}
+
+/**
  * Generates formatted WhatsApp message text for a Daily Cash Cut (Corte Diario).
  */
 export function buildDailyWhatsAppText(day: CajaDaySummary): string {
     const lines: string[] = [];
-    const statusLabel = day.status === 'CERRADA' ? 'Corte Cerrado' : 'Corte del Día';
+    const statusLabel = day.status === 'CERRADA' ? 'Corte Cerrado' : 'Corte en Curso';
 
     lines.push(`*CONTROL DE CAJA • CarMD*`);
     lines.push(`📅 *${formatSpanishDateLong(day.date)}*`);
@@ -50,7 +63,10 @@ export function buildDailyWhatsAppText(day: CajaDaySummary): string {
         lines.push('');
         lines.push(`*COBROS DEL DÍA:*`);
         for (const m of cobros) {
-            const carTag = m.vehiclePlate ? ` [${m.vehiclePlate}]` : '';
+            const cleanedCar = cleanVehicleInfo(m.vehicleInfo);
+            const carTag = m.vehiclePlate
+                ? ` [${m.vehiclePlate}${cleanedCar ? ` · ${cleanedCar}` : ''}]`
+                : '';
             const timeTag = m.time ? `${m.time} · ` : '';
             lines.push(`• ${timeTag}${m.concept}${carTag}: *+${formatMXN(m.amount)}*`);
         }
@@ -60,7 +76,10 @@ export function buildDailyWhatsAppText(day: CajaDaySummary): string {
         lines.push('');
         lines.push(`*GASTOS DEL DÍA:*`);
         for (const m of gastos) {
-            const carTag = m.vehiclePlate ? ` [${m.vehiclePlate}]` : '';
+            const cleanedCar = cleanVehicleInfo(m.vehicleInfo);
+            const carTag = m.vehiclePlate
+                ? ` [${m.vehiclePlate}${cleanedCar ? ` · ${cleanedCar}` : ''}]`
+                : '';
             const timeTag = m.time ? `${m.time} · ` : '';
             const photoIcon = m.photoUrl ? ' 📷' : '';
             lines.push(`• ${timeTag}${m.concept}${carTag}: *-${formatMXN(m.amount)}*${photoIcon}`);
@@ -69,7 +88,7 @@ export function buildDailyWhatsAppText(day: CajaDaySummary): string {
 
     if (day.closingNotes) {
         lines.push('');
-        lines.push(`📝 *Notas:* ${day.closingNotes}`);
+        lines.push(`📝 *Observaciones:* ${day.closingNotes}`);
     }
 
     const withPhotos = [...cobros, ...gastos].filter(m => Boolean(m.photoUrl));
@@ -138,10 +157,38 @@ export function buildWeeklyWhatsAppText(week: CajaWeekSummary): string {
 }
 
 // ---------------------------------------------------------------------------
-// Canvas Drawing Helpers for High-DPI Branded Summary Cards
+// Canvas 2D Editorial Statement Renderer (CarMD OS Brand Identity)
 // ---------------------------------------------------------------------------
 
-const FONT_SANS = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+const FONT_SANS = 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+const BRAND_ORANGE = '#F16315';
+
+let cachedLogoImg: HTMLImageElement | null = null;
+
+function loadCarMDLogo(): Promise<HTMLImageElement | null> {
+    if (cachedLogoImg && cachedLogoImg.complete && cachedLogoImg.naturalWidth > 0) {
+        return Promise.resolve(cachedLogoImg);
+    }
+    return new Promise((resolve) => {
+        if (typeof window === 'undefined') {
+            resolve(null);
+            return;
+        }
+        const img = new window.Image();
+        img.crossOrigin = 'anonymous';
+        const timer = setTimeout(() => resolve(null), 2000);
+        img.onload = () => {
+            clearTimeout(timer);
+            cachedLogoImg = img;
+            resolve(img);
+        };
+        img.onerror = () => {
+            clearTimeout(timer);
+            resolve(null);
+        };
+        img.src = '/logo.png';
+    });
+}
 
 function drawRoundedRect(
     ctx: CanvasRenderingContext2D,
@@ -181,7 +228,6 @@ function wrapTextLines(
                 lines.push(current);
                 current = word;
                 if (lines.length >= maxLines) {
-                    // Truncate last line with ellipsis
                     let last = lines[maxLines - 1];
                     while (last.length > 3 && ctx.measureText(`${last}…`).width > maxWidth) {
                         last = last.slice(0, -1);
@@ -190,7 +236,6 @@ function wrapTextLines(
                     return lines;
                 }
             } else {
-                // Single very long word
                 let part = word;
                 while (part.length > 3 && ctx.measureText(`${part}…`).width > maxWidth) {
                     part = part.slice(0, -1);
@@ -205,6 +250,321 @@ function wrapTextLines(
         lines.push(current);
     }
     return lines.length > 0 ? lines : [''];
+}
+
+function truncateSingleLine(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+    if (!text || ctx.measureText(text).width <= maxWidth) return text;
+    let s = text;
+    while (s.length > 3 && ctx.measureText(`${s}…`).width > maxWidth) {
+        s = s.slice(0, -1);
+    }
+    return `${s}…`;
+}
+
+function drawPill(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    text: string,
+    opts: {
+        bg: string;
+        fg: string;
+        border?: string;
+        font?: string;
+        padX?: number;
+        height?: number;
+        radius?: number;
+        dotColor?: string;
+    }
+): number {
+    const padX = opts.padX ?? 9;
+    const h = opts.height ?? 20;
+    const r = opts.radius ?? 6;
+    ctx.font = opts.font ?? `700 10.5px ${FONT_SANS}`;
+    const dotSpace = opts.dotColor ? 11 : 0;
+    const textW = ctx.measureText(text).width;
+    const totalW = Math.ceil(padX * 2 + dotSpace + textW);
+
+    drawRoundedRect(ctx, x, y, totalW, h, r);
+    ctx.fillStyle = opts.bg;
+    ctx.fill();
+
+    if (opts.border) {
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = opts.border;
+        ctx.stroke();
+    }
+
+    if (opts.dotColor) {
+        ctx.beginPath();
+        ctx.arc(x + padX + 3, y + h / 2, 3, 0, Math.PI * 2);
+        ctx.fillStyle = opts.dotColor;
+        ctx.fill();
+    }
+
+    ctx.fillStyle = opts.fg;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + padX + dotSpace, y + h / 2 + 0.5);
+    ctx.textBaseline = 'alphabetic';
+
+    return totalW;
+}
+
+/**
+ * Draws the official CarMD editorial header (matching ServiceNoteTemplate & ReceptionPDF).
+ */
+function drawEditorialHeader(
+    ctx: CanvasRenderingContext2D,
+    logoImg: HTMLImageElement | null,
+    opts: {
+        cardX: number;
+        cardY: number;
+        cardW: number;
+        padX: number;
+        title: string;
+        subtitleDate: string;
+        badgeText: string;
+        isClosed: boolean;
+    }
+): number {
+    const { cardX, cardY, cardW, padX, title, subtitleDate, badgeText, isClosed } = opts;
+    const innerW = cardW - padX * 2;
+    const leftX = cardX + padX;
+    const rightX = cardX + cardW - padX;
+    const topY = cardY + 26;
+
+    // Left: Official CarMD Logo
+    if (logoImg && logoImg.naturalWidth > 0) {
+        const targetH = 58;
+        const ratio = logoImg.naturalWidth / logoImg.naturalHeight;
+        const targetW = Math.round(targetH * ratio);
+        ctx.drawImage(logoImg, leftX, topY, targetW, targetH);
+    } else {
+        // Clean typographic fallback if image fails
+        ctx.font = `300 30px ${FONT_SANS}`;
+        ctx.fillStyle = '#0F172A';
+        ctx.fillText('Car', leftX, topY + 34);
+        const carW = ctx.measureText('Car').width;
+        ctx.font = `900 30px ${FONT_SANS}`;
+        ctx.fillStyle = BRAND_ORANGE;
+        ctx.fillText('MD', leftX + carW, topY + 34);
+
+        ctx.fillStyle = BRAND_ORANGE;
+        ctx.fillRect(leftX, topY + 41, 130, 2.5);
+        ctx.font = `700 8px ${FONT_SANS}`;
+        ctx.fillStyle = '#334155';
+        ctx.fillText('DIAGNÓSTICO MECÁNICO AUTOMOTRIZ', leftX, topY + 53);
+    }
+
+    // Right: Title, Date & Status Pill
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#0F172A';
+    ctx.font = `900 18px ${FONT_SANS}`;
+    ctx.fillText(title, rightX, topY + 18);
+
+    ctx.fillStyle = '#475569';
+    ctx.font = `600 13px ${FONT_SANS}`;
+    ctx.fillText(subtitleDate, rightX, topY + 37);
+    ctx.textAlign = 'left';
+
+    // Measure status pill & align right
+    ctx.font = `800 10.5px ${FONT_SANS}`;
+    const pillTextW = ctx.measureText(badgeText).width;
+    const pillW = Math.ceil(pillTextW + 31);
+    drawPill(ctx, rightX - pillW, topY + 45, badgeText, {
+        bg: isClosed ? '#ECFDF5' : '#FFF7ED',
+        fg: isClosed ? '#047857' : '#C2410C',
+        border: isClosed ? '#A7F3D0' : '#FED7AA',
+        dotColor: isClosed ? '#10B981' : BRAND_ORANGE,
+        font: `800 10.5px ${FONT_SANS}`,
+        height: 22,
+        radius: 11,
+        padX: 10,
+    });
+
+    // Editorial dark divider rule with CarMD orange accent lead
+    const dividerY = topY + 78;
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(leftX, dividerY, innerW, 2);
+    ctx.fillStyle = BRAND_ORANGE;
+    ctx.fillRect(leftX, dividerY, 76, 2);
+
+    return dividerY;
+}
+
+/**
+ * Draws the asymmetric Financial Summary Block:
+ * 1) Hero Dark Slate Balance Banner (Efectivo Disponible en Caja)
+ * 2) Clean 3-Column Breakdown Strip (Caja Inicial | + Cobros | - Gastos)
+ */
+function drawFinancialHeroBlock(
+    ctx: CanvasRenderingContext2D,
+    opts: {
+        x: number;
+        y: number;
+        w: number;
+        heroLabel: string;
+        heroBalance: number;
+        heroEquation: string;
+        col1: { label: string; value: string; sub: string; isAdjusted?: boolean };
+        col2: { label: string; value: string; sub: string };
+        col3: { label: string; value: string; sub: string };
+    }
+): number {
+    const { x, y, w, heroLabel, heroBalance, heroEquation, col1, col2, col3 } = opts;
+
+    // 1. Hero Balance Card (#0F172A)
+    const heroH = 92;
+    drawRoundedRect(ctx, x, y, w, heroH, 16);
+    ctx.fillStyle = '#0F172A';
+    ctx.fill();
+
+    // Subtle warm accent line at left inside hero
+    ctx.save();
+    drawRoundedRect(ctx, x, y, w, heroH, 16);
+    ctx.clip();
+    const grad = ctx.createLinearGradient(x, y, x + w, y + heroH);
+    grad.addColorStop(0, 'rgba(241, 99, 21, 0.16)');
+    grad.addColorStop(0.45, 'rgba(241, 99, 21, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y, w, heroH);
+    ctx.restore();
+
+    ctx.fillStyle = '#FDBA74'; // Warm orange-tinted label (high contrast on #0F172A)
+    ctx.font = `800 11px ${FONT_SANS}`;
+    ctx.fillText(heroLabel, x + 22, y + 27);
+
+    const balanceText = formatMXN(heroBalance);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 34px ${FONT_SANS}`;
+    ctx.fillText(balanceText, x + 22, y + 66);
+
+    const balW = ctx.measureText(balanceText).width;
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = `700 12px ${FONT_SANS}`;
+    ctx.fillText('MXN', x + 22 + balW + 8, y + 65);
+
+    // Right side equation box inside hero
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#CBD5E1';
+    ctx.font = `600 11.5px ${FONT_SANS}`;
+    ctx.fillText('Fórmula del corte', x + w - 22, y + 38);
+
+    ctx.fillStyle = '#F8FAFC';
+    const maxEqW = Math.max(180, w - (balW + 110));
+    ctx.font = `700 12.5px ${FONT_SANS}`;
+    if (ctx.measureText(heroEquation).width > maxEqW) {
+        ctx.font = `700 11px ${FONT_SANS}`;
+    }
+    ctx.fillText(truncateSingleLine(ctx, heroEquation, maxEqW), x + w - 22, y + 58);
+    ctx.textAlign = 'left';
+
+    // 2. 3-Column Ledger Breakdown Strip
+    const stripY = y + heroH + 12;
+    const stripH = 84;
+    drawRoundedRect(ctx, x, stripY, w, stripH, 14);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.stroke();
+
+    const colW = w / 3;
+
+    // Vertical hairline dividers
+    for (let i = 1; i <= 2; i++) {
+        const divX = Math.round(x + colW * i) + 0.5;
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(divX, stripY + 14);
+        ctx.lineTo(divX, stripY + stripH - 14);
+        ctx.stroke();
+    }
+
+    // Column 1: Caja Inicial
+    const c1X = x + 18;
+    ctx.fillStyle = col1.isAdjusted ? '#B45309' : '#64748B';
+    ctx.font = `800 10.5px ${FONT_SANS}`;
+    ctx.fillText(col1.label, c1X, stripY + 23);
+
+    ctx.fillStyle = '#0F172A';
+    ctx.font = `900 20px ${FONT_SANS}`;
+    ctx.fillText(col1.value, c1X, stripY + 49);
+
+    ctx.fillStyle = col1.isAdjusted ? '#B45309' : '#64748B';
+    ctx.font = `600 11px ${FONT_SANS}`;
+    ctx.fillText(truncateSingleLine(ctx, col1.sub, colW - 32), c1X, stripY + 68);
+
+    // Column 2: + Cobros
+    const c2X = x + colW + 18;
+    ctx.fillStyle = '#047857';
+    ctx.font = `800 10.5px ${FONT_SANS}`;
+    ctx.fillText(col2.label, c2X, stripY + 23);
+
+    ctx.fillStyle = '#047857';
+    ctx.font = `900 20px ${FONT_SANS}`;
+    ctx.fillText(col2.value, c2X, stripY + 49);
+
+    ctx.fillStyle = '#059669';
+    ctx.font = `600 11px ${FONT_SANS}`;
+    ctx.fillText(truncateSingleLine(ctx, col2.sub, colW - 32), c2X, stripY + 68);
+
+    // Column 3: - Gastos
+    const c3X = x + colW * 2 + 18;
+    ctx.fillStyle = '#BE123C';
+    ctx.font = `800 10.5px ${FONT_SANS}`;
+    ctx.fillText(col3.label, c3X, stripY + 23);
+
+    ctx.fillStyle = '#BE123C';
+    ctx.font = `900 20px ${FONT_SANS}`;
+    ctx.fillText(col3.value, c3X, stripY + 49);
+
+    ctx.fillStyle = '#E11D48';
+    ctx.font = `600 11px ${FONT_SANS}`;
+    ctx.fillText(truncateSingleLine(ctx, col3.sub, colW - 32), c3X, stripY + 68);
+
+    return stripY + stripH;
+}
+
+function drawFooter(
+    ctx: CanvasRenderingContext2D,
+    cardX: number,
+    cardW: number,
+    padX: number,
+    footerY: number
+) {
+    const leftX = cardX + padX;
+    const rightX = cardX + cardW - padX;
+
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(leftX, footerY - 18);
+    ctx.lineTo(rightX, footerY - 18);
+    ctx.stroke();
+
+    // Small orange brand square
+    drawRoundedRect(ctx, leftX, footerY - 8, 8, 8, 2);
+    ctx.fillStyle = BRAND_ORANGE;
+    ctx.fill();
+
+    ctx.fillStyle = '#64748B';
+    ctx.font = `700 11px ${FONT_SANS}`;
+    ctx.fillText('CarMD • Diagnóstico Mecánico Automotriz  |  Control de Efectivo', leftX + 14, footerY);
+
+    const generatedAt = new Date().toLocaleString('es-MX', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#64748B';
+    ctx.font = `600 11px ${FONT_SANS}`;
+    ctx.fillText(`Generado: ${generatedAt}`, rightX, footerY);
+    ctx.textAlign = 'left';
 }
 
 function canvasToPngOutput(
@@ -224,697 +584,688 @@ function canvasToPngOutput(
 }
 
 /**
- * Renders a crisp, Retina-ready PNG Summary Card for the Daily Cash Cut.
+ * Renders an Ultra-HD (3x Retina) Editorial PNG Summary Card for the Daily Cash Cut.
  */
 export async function generateDailyReportImage(
     day: CajaDaySummary
 ): Promise<{ blob: Blob; dataUrl: string; filename: string }> {
-    const SCALE = 2.5;
-    const W = 760;
-    const PAD = 32;
-    const INNER_W = W - PAD * 2;
+    const logoImg = await loadCarMDLogo();
+
+    const SCALE = 3;
+    const W = 780;
+    const OUTER_MARGIN = 18;
+    const CARD_W = W - OUTER_MARGIN * 2;
+    const PAD_X = 28;
+    const INNER_W = CARD_W - PAD_X * 2;
 
     const cobros = day.movements.filter(m => m.type === 'COBRO').slice().reverse();
     const gastos = day.movements.filter(m => m.type === 'GASTO').slice().reverse();
 
-    // Measure dynamic height first using a dummy context
     const measureCanvas = document.createElement('canvas');
     const mCtx = measureCanvas.getContext('2d')!;
 
-    let totalHeight = 0;
-    const HEADER_H = 126;
-    const KPI_GRID_H = 204; // 2x2 KPI cards
-    totalHeight += PAD + HEADER_H + 20 + KPI_GRID_H;
+    // Header + Hero Block heights
+    const HEADER_BLOCK_H = 106; // from cardY to dividerY
+    const HERO_BLOCK_H = 92 + 12 + 84; // 188
 
-    // Adjustment box if edited
+    let contentH = HEADER_BLOCK_H + 20 + HERO_BLOCK_H;
+
+    // Optional Adjustment Box
     let adjustmentLines: string[] = [];
     let adjustmentBoxH = 0;
     if (day.isAdjusted) {
-        mCtx.font = `600 13px ${FONT_SANS}`;
-        const reasonPrefix = day.carryoverFromDate
-            ? `Ajustada de ${formatMXN(day.autoInitial)} → ${formatMXN(day.effectiveInitial)} • Motivo: ${day.adjustmentReason || 'Sin motivo'}`
-            : `Apertura manual (${formatMXN(day.effectiveInitial)}) • Motivo: ${day.adjustmentReason || 'Fondo inicial'}`;
-        adjustmentLines = wrapTextLines(mCtx, reasonPrefix, INNER_W - 44, 3);
-        adjustmentBoxH = 44 + adjustmentLines.length * 18;
-        totalHeight += 16 + adjustmentBoxH;
+        mCtx.font = `600 12.5px ${FONT_SANS}`;
+        const detail = day.carryoverFromDate
+            ? `Corte anterior ${formatMXN(day.autoInitial)} → Fijada en ${formatMXN(day.effectiveInitial)}  •  Motivo: ${day.adjustmentReason || 'Sin motivo'}`
+            : `Apertura fijada en ${formatMXN(day.effectiveInitial)}  •  Motivo: ${day.adjustmentReason || 'Fondo inicial'}`;
+        adjustmentLines = wrapTextLines(mCtx, detail, INNER_W - 36, 3);
+        adjustmentBoxH = 40 + adjustmentLines.length * 17;
+        contentH += 14 + adjustmentBoxH;
     }
 
-    // Measure movement rows
-    const measureSection = (items: CajaMovement[]) => {
-        if (items.length === 0) return 86; // Header + empty state row
-        let h = 42; // section header
-        mCtx.font = `600 14px ${FONT_SANS}`;
-        for (const item of items) {
-            const lines = wrapTextLines(mCtx, item.concept, INNER_W - 210, 2);
-            const hasMeta = Boolean(item.vehiclePlate || item.category || item.photoUrl);
-            const rowH = Math.max(52, 20 + lines.length * 18 + (hasMeta ? 18 : 0));
-            h += rowH;
+    // Measure Ledger Table Cards
+    const measureLedgerTable = (items: CajaMovement[]): number => {
+        const tableHeaderH = 38;
+        if (items.length === 0) {
+            return tableHeaderH + 44;
         }
-        return h + 8;
+        let rowsH = 0;
+        for (const item of items) {
+            mCtx.font = `700 14px ${FONT_SANS}`;
+            const conceptLines = wrapTextLines(mCtx, item.concept, INNER_W - 220, 2);
+            const cleanedCar = cleanVehicleInfo(item.vehicleInfo);
+            const hasCarLine = Boolean(item.vehiclePlate && cleanedCar);
+            // Line 1+: concept; Meta row: pills; optional extra line if vehicle description is long
+            const rowH = 22 + conceptLines.length * 18 + 24 + (hasCarLine ? 17 : 0);
+            rowsH += rowH;
+        }
+        return tableHeaderH + rowsH;
     };
 
-    const cobrosH = measureSection(cobros);
-    const gastosH = measureSection(gastos);
-    totalHeight += 22 + cobrosH + 18 + gastosH;
+    const cobrosTableH = measureLedgerTable(cobros);
+    const gastosTableH = measureLedgerTable(gastos);
+    contentH += 18 + cobrosTableH + 16 + gastosTableH;
 
-    // Closing notes
+    // Optional Closing Notes
     let notesLines: string[] = [];
     let notesBoxH = 0;
     if (day.closingNotes) {
-        mCtx.font = `500 13px ${FONT_SANS}`;
-        notesLines = wrapTextLines(mCtx, day.closingNotes, INNER_W - 36, 3);
-        notesBoxH = 44 + notesLines.length * 18;
-        totalHeight += 16 + notesBoxH;
+        mCtx.font = `500 12.5px ${FONT_SANS}`;
+        notesLines = wrapTextLines(mCtx, day.closingNotes, INNER_W - 32, 3);
+        notesBoxH = 40 + notesLines.length * 17;
+        contentH += 16 + notesBoxH;
     }
 
-    const FOOTER_H = 54;
-    totalHeight += 20 + FOOTER_H + PAD;
+    const FOOTER_BLOCK_H = 52;
+    const CARD_H = contentH + FOOTER_BLOCK_H;
+    const TOTAL_H = CARD_H + OUTER_MARGIN * 2;
 
-    // Create high-DPI canvas
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(W * SCALE);
-    canvas.height = Math.round(totalHeight * SCALE);
+    canvas.height = Math.round(TOTAL_H * SCALE);
     const ctx = canvas.getContext('2d')!;
     ctx.scale(SCALE, SCALE);
 
-    // Outer background
+    // Subtle cool slate outer canvas backdrop
     ctx.fillStyle = '#F1F5F9';
-    ctx.fillRect(0, 0, W, totalHeight);
+    ctx.fillRect(0, 0, W, TOTAL_H);
 
-    // Main card container
-    const cardX = 16;
-    const cardY = 16;
-    const cardW = W - 32;
-    const cardH = totalHeight - 32;
+    const cardX = OUTER_MARGIN;
+    const cardY = OUTER_MARGIN;
 
+    // White sheet with clean border & subtle offset elevation
     ctx.save();
-    ctx.shadowColor = 'rgba(15, 23, 42, 0.08)';
-    ctx.shadowBlur = 24;
-    ctx.shadowOffsetY = 8;
-    drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 24);
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.06)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 6;
+    drawRoundedRect(ctx, cardX, cardY, CARD_W, CARD_H, 20);
     ctx.fillStyle = '#FFFFFF';
     ctx.fill();
     ctx.restore();
 
-    // Top Header Banner (Dark Slate + CarMD Orange Stripe)
+    // Clip card for top brand bar so rounded corners are razor sharp
     ctx.save();
-    drawRoundedRect(ctx, cardX, cardY, cardW, HEADER_H, 24);
+    drawRoundedRect(ctx, cardX, cardY, CARD_W, CARD_H, 20);
     ctx.clip();
-    ctx.fillStyle = '#0F172A';
-    ctx.fillRect(cardX, cardY, cardW, HEADER_H);
-    // Square off bottom corners of header
-    ctx.fillRect(cardX, cardY + HEADER_H - 24, cardW, 24);
-    // Orange top bar
-    ctx.fillStyle = '#F16315';
-    ctx.fillRect(cardX, cardY, cardW, 6);
+    ctx.fillStyle = BRAND_ORANGE;
+    ctx.fillRect(cardX, cardY, CARD_W, 5);
     ctx.restore();
 
-    // Brand Pill
-    drawRoundedRect(ctx, PAD, cardY + 24, 38, 38, 10);
-    ctx.fillStyle = '#F16315';
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = `900 18px ${FONT_SANS}`;
-    ctx.textAlign = 'center';
-    ctx.fillText('$', PAD + 19, cardY + 49);
-    ctx.textAlign = 'left';
+    // Outer 1px crisp card border
+    drawRoundedRect(ctx, cardX, cardY, CARD_W, CARD_H, 20);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.stroke();
 
-    ctx.fillStyle = '#F8FAFC';
-    ctx.font = `900 22px ${FONT_SANS}`;
-    ctx.fillText('CONTROL DE CAJA • TALLER', PAD + 50, cardY + 43);
+    const leftX = cardX + PAD_X;
 
-    ctx.fillStyle = '#94A3B8';
-    ctx.font = `700 11px ${FONT_SANS}`;
-    ctx.fillText('CARMD OS  •  REPORTE DE EFECTIVO DIARIO', PAD + 50, cardY + 61);
+    // 1. Editorial Header
+    const dividerY = drawEditorialHeader(ctx, logoImg, {
+        cardX,
+        cardY,
+        cardW: CARD_W,
+        padX: PAD_X,
+        title: 'CORTE DE CAJA DIARIO',
+        subtitleDate: formatSpanishDateLong(day.date),
+        badgeText: day.status === 'CERRADA' ? 'CORTE CERRADO' : 'CAJA EN CURSO',
+        isClosed: day.status === 'CERRADA',
+    });
 
-    // Date & Status Pill inside header
-    ctx.fillStyle = '#E2E8F0';
-    ctx.font = `700 15px ${FONT_SANS}`;
-    ctx.fillText(formatSpanishDateLong(day.date), PAD, cardY + 100);
+    let curY = dividerY + 20;
 
-    const badgeLabel = day.status === 'CERRADA' ? 'CORTE CERRADO' : 'CAJA EN CURSO';
-    ctx.font = `800 11px ${FONT_SANS}`;
-    const badgeW = ctx.measureText(badgeLabel).width + 24;
-    const badgeX = W - PAD - badgeW;
-    drawRoundedRect(ctx, badgeX, cardY + 82, badgeW, 26, 13);
-    ctx.fillStyle = day.status === 'CERRADA' ? '#10B981' : '#F16315';
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.textAlign = 'center';
-    ctx.fillText(badgeLabel, badgeX + badgeW / 2, cardY + 99);
-    ctx.textAlign = 'left';
+    // 2. Hero Financial Summary
+    const initialSub = day.isAdjusted
+        ? day.carryoverFromDate
+            ? `Anterior: ${formatMXN(day.autoInitial)}`
+            : 'Apertura manual'
+        : day.carryoverFromDate
+            ? `Del corte ${formatSpanishDateShort(day.carryoverFromDate)}`
+            : 'Fondo de apertura';
 
-    let curY = cardY + HEADER_H + 20;
-
-    // 2x2 KPI Grid
-    const gap = 14;
-    const boxW = (INNER_W - gap) / 2;
-    const boxH = 95;
-
-    const kpis = [
-        {
-            x: PAD,
-            y: curY,
-            bg: '#F8FAFC',
-            border: day.isAdjusted ? '#FCD34D' : '#E2E8F0',
-            label: day.isAdjusted ? 'CAJA INICIAL (EDITADA)' : 'CAJA INICIAL',
-            labelColor: day.isAdjusted ? '#B45309' : '#64748B',
+    curY = drawFinancialHeroBlock(ctx, {
+        x: leftX,
+        y: curY,
+        w: INNER_W,
+        heroLabel: 'EFECTIVO DISPONIBLE EN CAJA',
+        heroBalance: day.closingBalance,
+        heroEquation: `${formatMXN(day.effectiveInitial)}  +  ${formatMXN(day.totalCobros)}  −  ${formatMXN(day.totalGastos)}`,
+        col1: {
+            label: day.isAdjusted ? 'CAJA INICIAL (AJUSTADA)' : 'CAJA INICIAL',
             value: formatMXN(day.effectiveInitial),
-            valueColor: '#0F172A',
-            sub: day.carryoverFromDate && !day.isAdjusted
-                ? `Viene del corte ${formatSpanishDateShort(day.carryoverFromDate)}`
-                : day.isAdjusted && day.carryoverFromDate
-                    ? `Corte anterior: ${formatMXN(day.autoInitial)}`
-                    : 'Efectivo de apertura',
-            subColor: '#94A3B8',
+            sub: initialSub,
+            isAdjusted: day.isAdjusted,
         },
-        {
-            x: PAD + boxW + gap,
-            y: curY,
-            bg: '#ECFDF5',
-            border: '#A7F3D0',
+        col2: {
             label: `+ COBROS (${cobros.length})`,
-            labelColor: '#059669',
             value: `+${formatMXN(day.totalCobros)}`,
-            valueColor: '#047857',
-            sub: 'Entradas de efectivo',
-            subColor: '#10B981',
+            sub: cobros.length === 1 ? '1 entrada registrada' : `${cobros.length} entradas registradas`,
         },
-        {
-            x: PAD,
-            y: curY + boxH + gap,
-            bg: '#FFF1F2',
-            border: '#FECDD3',
-            label: `- GASTOS (${gastos.length})`,
-            labelColor: '#E11D48',
+        col3: {
+            label: `− GASTOS (${gastos.length})`,
             value: `-${formatMXN(day.totalGastos)}`,
-            valueColor: '#BE123C',
-            sub: 'Salidas y compras en efectivo',
-            subColor: '#F43F5E',
+            sub: gastos.length === 1 ? '1 salida registrada' : `${gastos.length} salidas registradas`,
         },
-        {
-            x: PAD + boxW + gap,
-            y: curY + boxH + gap,
-            bg: '#0F172A',
-            border: '#0F172A',
-            label: 'EFECTIVO FINAL EN CAJA',
-            labelColor: '#FB923C',
-            value: formatMXN(day.closingBalance),
-            valueColor: '#FFFFFF',
-            sub: 'Inicial + Cobros − Gastos',
-            subColor: '#94A3B8',
-        },
-    ];
+    });
 
-    for (const k of kpis) {
-        drawRoundedRect(ctx, k.x, k.y, boxW, boxH, 16);
-        ctx.fillStyle = k.bg;
-        ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = k.border;
-        ctx.stroke();
-
-        ctx.fillStyle = k.labelColor;
-        ctx.font = `800 11px ${FONT_SANS}`;
-        ctx.fillText(k.label, k.x + 18, k.y + 24);
-
-        ctx.fillStyle = k.valueColor;
-        ctx.font = `900 26px ${FONT_SANS}`;
-        ctx.fillText(k.value, k.x + 18, k.y + 57);
-
-        ctx.fillStyle = k.subColor;
-        ctx.font = `600 11px ${FONT_SANS}`;
-        ctx.fillText(k.sub, k.x + 18, k.y + 78);
-    }
-
-    curY += KPI_GRID_H;
-
-    // Optional Adjustment Explanation Box
+    // 3. Optional Adjustment Banner
     if (day.isAdjusted && adjustmentBoxH > 0) {
-        curY += 16;
-        drawRoundedRect(ctx, PAD, curY, INNER_W, adjustmentBoxH, 14);
+        curY += 14;
+        drawRoundedRect(ctx, leftX, curY, INNER_W, adjustmentBoxH, 12);
         ctx.fillStyle = '#FFFBEB';
         ctx.fill();
-        ctx.lineWidth = 1.2;
+        ctx.lineWidth = 1;
         ctx.strokeStyle = '#FDE68A';
         ctx.stroke();
 
-        ctx.fillStyle = '#B45309';
+        // Small amber indicator circle
+        ctx.beginPath();
+        ctx.arc(leftX + 18, curY + 18, 4, 0, Math.PI * 2);
+        ctx.fillStyle = '#D97706';
+        ctx.fill();
+
+        const who = day.adjustedBy ? ` · Registró: ${day.adjustedBy}` : '';
+        ctx.fillStyle = '#92400E';
         ctx.font = `800 11px ${FONT_SANS}`;
-        const who = day.adjustedBy ? ` (${day.adjustedBy})` : '';
-        ctx.fillText(`NOTA DE AJUSTE EN CAJA INICIAL${who.toUpperCase()}:`, PAD + 16, curY + 22);
+        ctx.fillText(`Nota de ajuste en Caja Inicial${who}`, leftX + 28, curY + 22);
 
         ctx.fillStyle = '#78350F';
-        ctx.font = `600 13px ${FONT_SANS}`;
-        adjustmentLines.forEach((line, i) => {
-            ctx.fillText(line, PAD + 16, curY + 42 + i * 18);
+        ctx.font = `600 12.5px ${FONT_SANS}`;
+        adjustmentLines.forEach((line, idx) => {
+            ctx.fillText(line, leftX + 16, curY + 41 + idx * 17);
         });
 
         curY += adjustmentBoxH;
     }
 
-    // Draw Movement Sections (Cobros, then Gastos)
-    const drawSection = (
+    // 4. Enclosed Ledger Tables (Cobros & Gastos)
+    const drawLedgerTable = (
         title: string,
-        accentColor: string,
-        badgeBg: string,
+        dotColor: string,
+        amountColor: string,
+        headerTintBg: string,
         items: CajaMovement[],
+        totalAmount: number,
         isExpense: boolean
     ) => {
-        curY += 20;
-        // Section header bar
-        drawRoundedRect(ctx, PAD, curY, INNER_W, 34, 10);
-        ctx.fillStyle = badgeBg;
+        const tableH = measureLedgerTable(items);
+        curY += isExpense ? 16 : 18;
+
+        // Enclosed table border & clip
+        ctx.save();
+        drawRoundedRect(ctx, leftX, curY, INNER_W, tableH, 14);
+        ctx.fillStyle = '#FFFFFF';
         ctx.fill();
+        ctx.clip();
 
-        ctx.fillStyle = accentColor;
-        ctx.font = `900 12px ${FONT_SANS}`;
-        ctx.fillText(`${title} (${items.length})`, PAD + 14, curY + 21);
+        // Table Header Bar
+        const headerH = 38;
+        ctx.fillStyle = headerTintBg;
+        ctx.fillRect(leftX, curY, INNER_W, headerH);
 
-        const totalVal = isExpense ? `-${formatMXN(day.totalGastos)}` : `+${formatMXN(day.totalCobros)}`;
-        ctx.textAlign = 'right';
-        ctx.fillText(totalVal, PAD + INNER_W - 14, curY + 21);
-        ctx.textAlign = 'left';
-
-        curY += 40;
-
-        if (items.length === 0) {
-            drawRoundedRect(ctx, PAD, curY, INNER_W, 40, 10);
-            ctx.fillStyle = '#F8FAFC';
-            ctx.fill();
-            ctx.fillStyle = '#94A3B8';
-            ctx.font = `600 13px ${FONT_SANS}`;
-            ctx.fillText(
-                isExpense ? 'Sin gastos registrados en este día.' : 'Sin cobros registrados en este día.',
-                PAD + 14,
-                curY + 25
-            );
-            curY += 46;
-            return;
-        }
-
-        items.forEach((item, idx) => {
-            ctx.font = `600 14px ${FONT_SANS}`;
-            const conceptLines = wrapTextLines(ctx, item.concept, INNER_W - 210, 2);
-            const hasMeta = Boolean(item.vehiclePlate || item.category || item.photoUrl);
-            const rowH = Math.max(52, 20 + conceptLines.length * 18 + (hasMeta ? 18 : 0));
-
-            if (idx % 2 === 1) {
-                drawRoundedRect(ctx, PAD, curY, INNER_W, rowH, 10);
-                ctx.fillStyle = '#F8FAFC';
-                ctx.fill();
-            }
-
-            // Time pill
-            ctx.fillStyle = '#64748B';
-            ctx.font = `700 12px ${FONT_SANS}`;
-            ctx.fillText(item.time || '--:--', PAD + 10, curY + 24);
-
-            // Concept lines
-            ctx.fillStyle = '#0F172A';
-            ctx.font = `700 14px ${FONT_SANS}`;
-            conceptLines.forEach((line, lIdx) => {
-                ctx.fillText(line, PAD + 62, curY + 24 + lIdx * 18);
-            });
-
-            // Metadata tags (Category, Vehicle Plate, Photo badge)
-            if (hasMeta) {
-                const metaY = curY + 24 + conceptLines.length * 18;
-                const metaParts: string[] = [];
-                if (item.category) metaParts.push(item.category);
-                if (item.vehiclePlate) {
-                    metaParts.push(
-                        item.vehicleInfo
-                            ? `Auto: ${item.vehiclePlate} (${item.vehicleInfo.slice(0, 26)})`
-                            : `Placa: ${item.vehiclePlate}`
-                    );
-                }
-                if (item.photoUrl) metaParts.push('Recibo con foto');
-
-                ctx.fillStyle = '#64748B';
-                ctx.font = `600 11px ${FONT_SANS}`;
-                ctx.fillText(metaParts.join('  •  '), PAD + 62, metaY);
-            }
-
-            // Amount on right
-            ctx.textAlign = 'right';
-            ctx.fillStyle = accentColor;
-            ctx.font = `800 15px ${FONT_SANS}`;
-            const amtStr = isExpense ? `-${formatMXN(item.amount)}` : `+${formatMXN(item.amount)}`;
-            ctx.fillText(amtStr, PAD + INNER_W - 12, curY + 26);
-            ctx.textAlign = 'left';
-
-            // Subtle divider
-            if (idx < items.length - 1) {
-                ctx.strokeStyle = '#F1F5F9';
-                ctx.lineWidth = 1;
-                ctx.beginPath();
-                ctx.moveTo(PAD + 10, curY + rowH);
-                ctx.lineTo(PAD + INNER_W - 10, curY + rowH);
-                ctx.stroke();
-            }
-
-            curY += rowH;
-        });
-
-        curY += 6;
-    };
-
-    drawSection('COBROS EN EFECTIVO', '#047857', '#ECFDF5', cobros, false);
-    drawSection('GASTOS EN EFECTIVO', '#BE123C', '#FFF1F2', gastos, true);
-
-    // Optional closing notes
-    if (day.closingNotes && notesBoxH > 0) {
-        curY += 14;
-        drawRoundedRect(ctx, PAD, curY, INNER_W, notesBoxH, 12);
-        ctx.fillStyle = '#F8FAFC';
-        ctx.fill();
         ctx.strokeStyle = '#E2E8F0';
         ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(leftX, curY + headerH + 0.5);
+        ctx.lineTo(leftX + INNER_W, curY + headerH + 0.5);
         ctx.stroke();
 
-        ctx.fillStyle = '#475569';
-        ctx.font = `800 11px ${FONT_SANS}`;
-        ctx.fillText('OBSERVACIONES DEL CORTE:', PAD + 14, curY + 22);
+        // Status dot + Title
+        ctx.beginPath();
+        ctx.arc(leftX + 18, curY + headerH / 2, 4, 0, Math.PI * 2);
+        ctx.fillStyle = dotColor;
+        ctx.fill();
 
-        ctx.fillStyle = '#1E293B';
-        ctx.font = `500 13px ${FONT_SANS}`;
-        notesLines.forEach((line, i) => {
-            ctx.fillText(line, PAD + 14, curY + 42 + i * 18);
+        ctx.fillStyle = '#0F172A';
+        ctx.font = `800 11.5px ${FONT_SANS}`;
+        ctx.fillText(title, leftX + 29, curY + 23);
+
+        const titleW = ctx.measureText(title).width;
+        drawPill(ctx, leftX + 35 + titleW, curY + 9, String(items.length), {
+            bg: '#FFFFFF',
+            fg: '#334155',
+            border: '#CBD5E1',
+            font: `800 10.5px ${FONT_SANS}`,
+            height: 20,
+            radius: 10,
+            padX: 8,
+        });
+
+        // Section Total on right
+        ctx.textAlign = 'right';
+        ctx.fillStyle = amountColor;
+        ctx.font = `800 13px ${FONT_SANS}`;
+        ctx.fillText(
+            isExpense ? `-${formatMXN(totalAmount)}` : `+${formatMXN(totalAmount)}`,
+            leftX + INNER_W - 16,
+            curY + 24
+        );
+        ctx.textAlign = 'left';
+
+        let rowY = curY + headerH;
+
+        if (items.length === 0) {
+            ctx.fillStyle = '#64748B';
+            ctx.font = `500 12.5px ${FONT_SANS}`;
+            ctx.fillText(
+                isExpense
+                    ? 'Sin gastos en efectivo registrados en este día.'
+                    : 'Sin cobros en efectivo registrados en este día.',
+                leftX + 18,
+                rowY + 27
+            );
+        } else {
+            items.forEach((item, idx) => {
+                ctx.font = `700 14px ${FONT_SANS}`;
+                const conceptLines = wrapTextLines(ctx, item.concept, INNER_W - 220, 2);
+                const cleanedCar = cleanVehicleInfo(item.vehicleInfo);
+                const hasCarLine = Boolean(item.vehiclePlate && cleanedCar);
+                const rowH = 22 + conceptLines.length * 18 + 24 + (hasCarLine ? 17 : 0);
+
+                if (idx % 2 === 1) {
+                    ctx.fillStyle = '#F8FAFC';
+                    ctx.fillRect(leftX, rowY, INNER_W, rowH);
+                }
+
+                // Time column
+                ctx.fillStyle = '#64748B';
+                ctx.font = `700 12px ${FONT_SANS}`;
+                ctx.fillText(item.time || '--:--', leftX + 16, rowY + 24);
+
+                // Concept
+                const detailX = leftX + 68;
+                ctx.fillStyle = '#0F172A';
+                ctx.font = `700 14px ${FONT_SANS}`;
+                conceptLines.forEach((line, lIdx) => {
+                    ctx.fillText(line, detailX, rowY + 24 + lIdx * 18);
+                });
+
+                // Pills row (Category + Plate + Photo indicator)
+                let pillX = detailX;
+                const pillY = rowY + 14 + conceptLines.length * 18;
+
+                if (item.category) {
+                    const w = drawPill(ctx, pillX, pillY, item.category, {
+                        bg: '#F1F5F9',
+                        fg: '#475569',
+                        border: '#E2E8F0',
+                    });
+                    pillX += w + 6;
+                }
+
+                if (item.vehiclePlate) {
+                    const w = drawPill(ctx, pillX, pillY, `Placa ${item.vehiclePlate}`, {
+                        bg: '#FFF7ED',
+                        fg: '#C2410C',
+                        border: '#FED7AA',
+                        font: `800 10.5px ${FONT_SANS}`,
+                    });
+                    pillX += w + 6;
+                }
+
+                if (item.photoUrl) {
+                    drawPill(ctx, pillX, pillY, 'Recibo con foto', {
+                        bg: '#EFF6FF',
+                        fg: '#1D4ED8',
+                        border: '#BFDBFE',
+                    });
+                }
+
+                // Clean full-width vehicle & client subtitle line (never mid-word cut!)
+                if (hasCarLine) {
+                    const carY = pillY + 33;
+                    ctx.fillStyle = '#64748B';
+                    ctx.font = `600 11.5px ${FONT_SANS}`;
+                    ctx.fillText(
+                        truncateSingleLine(ctx, cleanedCar, INNER_W - 190),
+                        detailX,
+                        carY
+                    );
+                }
+
+                // Right-aligned Amount
+                ctx.textAlign = 'right';
+                ctx.fillStyle = amountColor;
+                ctx.font = `800 15.5px ${FONT_SANS}`;
+                ctx.fillText(
+                    isExpense ? `-${formatMXN(item.amount)}` : `+${formatMXN(item.amount)}`,
+                    leftX + INNER_W - 16,
+                    rowY + 26
+                );
+                ctx.textAlign = 'left';
+
+                // Row separator
+                if (idx < items.length - 1) {
+                    ctx.strokeStyle = '#F1F5F9';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(leftX + 16, rowY + rowH + 0.5);
+                    ctx.lineTo(leftX + INNER_W - 16, rowY + rowH + 0.5);
+                    ctx.stroke();
+                }
+
+                rowY += rowH;
+            });
+        }
+
+        ctx.restore();
+
+        // Crisp outer table border
+        drawRoundedRect(ctx, leftX, curY, INNER_W, tableH, 14);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.stroke();
+
+        curY += tableH;
+    };
+
+    drawLedgerTable(
+        'COBROS EN EFECTIVO',
+        '#10B981',
+        '#047857',
+        '#F0FDF4',
+        cobros,
+        day.totalCobros,
+        false
+    );
+
+    drawLedgerTable(
+        'GASTOS EN EFECTIVO',
+        '#F43F5E',
+        '#BE123C',
+        '#FFF1F2',
+        gastos,
+        day.totalGastos,
+        true
+    );
+
+    // 5. Optional Closing Observations
+    if (day.closingNotes && notesBoxH > 0) {
+        curY += 16;
+        drawRoundedRect(ctx, leftX, curY, INNER_W, notesBoxH, 12);
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.stroke();
+
+        ctx.fillStyle = '#334155';
+        ctx.font = `800 11px ${FONT_SANS}`;
+        ctx.fillText('Observaciones del cierre', leftX + 16, curY + 21);
+
+        ctx.fillStyle = '#475569';
+        ctx.font = `500 12.5px ${FONT_SANS}`;
+        notesLines.forEach((line, idx) => {
+            ctx.fillText(line, leftX + 16, curY + 40 + idx * 17);
         });
         curY += notesBoxH;
     }
 
-    // Footer
-    const footerY = totalHeight - PAD - 22;
-    ctx.strokeStyle = '#E2E8F0';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(PAD, footerY - 16);
-    ctx.lineTo(W - PAD, footerY - 16);
-    ctx.stroke();
-
-    ctx.fillStyle = '#94A3B8';
-    ctx.font = `700 11px ${FONT_SANS}`;
-    ctx.fillText('CarMD OS • Control de Efectivo en Taller', PAD, footerY);
-
-    const generatedAt = new Date().toLocaleString('es-MX', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-    });
-    ctx.textAlign = 'right';
-    ctx.fillText(`Generado: ${generatedAt}`, W - PAD, footerY);
-    ctx.textAlign = 'left';
+    // 6. Footer
+    drawFooter(ctx, cardX, CARD_W, PAD_X, cardY + CARD_H - 18);
 
     return canvasToPngOutput(canvas, `Corte_Caja_CarMD_${day.date}.png`);
 }
 
 /**
- * Renders a crisp, Retina-ready PNG Summary Card for the Weekly Summary (Resumen Semanal).
+ * Renders an Ultra-HD (3x Retina) Editorial PNG Summary Card for the Weekly Summary.
  */
 export async function generateWeeklyReportImage(
     week: CajaWeekSummary
 ): Promise<{ blob: Blob; dataUrl: string; filename: string }> {
-    const SCALE = 2.5;
-    const W = 760;
-    const PAD = 32;
-    const INNER_W = W - PAD * 2;
+    const logoImg = await loadCarMDLogo();
 
-    const hasAdjustments = Math.abs(week.netIntraWeekAdjustments) >= 0.01 || week.adjustments.length > 0;
-    const HEADER_H = 126;
-    const KPI_GRID_H = 204;
-    const TABLE_H = 44 + week.days.length * 42 + 12;
+    const SCALE = 3;
+    const W = 780;
+    const OUTER_MARGIN = 18;
+    const CARD_W = W - OUTER_MARGIN * 2;
+    const PAD_X = 28;
+    const INNER_W = CARD_W - PAD_X * 2;
+
+    const hasAdjustments =
+        Math.abs(week.netIntraWeekAdjustments) >= 0.01 || week.adjustments.length > 0;
+
+    const HEADER_BLOCK_H = 106;
+    const HERO_BLOCK_H = 188;
+    const TABLE_H = 38 + week.days.length * 40;
     const CAT_ROWS = Math.max(week.gastosByCategory.length, 1);
-    const CAT_SECTION_H = 48 + CAT_ROWS * 34 + 12;
-    const ADJ_SECTION_H = hasAdjustments ? 50 + Math.max(week.adjustments.length, 1) * 26 : 0;
-    const FOOTER_H = 56;
+    const CAT_TABLE_H = 38 + CAT_ROWS * 36 + 6;
+    const ADJ_H = hasAdjustments ? 44 + Math.max(week.adjustments.length, 1) * 22 : 0;
+    const FOOTER_BLOCK_H = 52;
 
-    const totalHeight =
-        PAD +
-        HEADER_H +
+    const CARD_H =
+        HEADER_BLOCK_H +
         20 +
-        KPI_GRID_H +
-        24 +
+        HERO_BLOCK_H +
+        18 +
         TABLE_H +
-        20 +
-        CAT_SECTION_H +
-        (hasAdjustments ? 18 + ADJ_SECTION_H : 0) +
-        20 +
-        FOOTER_H +
-        PAD;
+        16 +
+        CAT_TABLE_H +
+        (hasAdjustments ? 16 + ADJ_H : 0) +
+        FOOTER_BLOCK_H;
+    const TOTAL_H = CARD_H + OUTER_MARGIN * 2;
 
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(W * SCALE);
-    canvas.height = Math.round(totalHeight * SCALE);
+    canvas.height = Math.round(TOTAL_H * SCALE);
     const ctx = canvas.getContext('2d')!;
     ctx.scale(SCALE, SCALE);
 
-    // Outer background
     ctx.fillStyle = '#F1F5F9';
-    ctx.fillRect(0, 0, W, totalHeight);
+    ctx.fillRect(0, 0, W, TOTAL_H);
 
-    const cardX = 16;
-    const cardY = 16;
-    const cardW = W - 32;
-    const cardH = totalHeight - 32;
+    const cardX = OUTER_MARGIN;
+    const cardY = OUTER_MARGIN;
+    const leftX = cardX + PAD_X;
 
     ctx.save();
-    ctx.shadowColor = 'rgba(15, 23, 42, 0.08)';
-    ctx.shadowBlur = 24;
-    ctx.shadowOffsetY = 8;
-    drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 24);
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.06)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 6;
+    drawRoundedRect(ctx, cardX, cardY, CARD_W, CARD_H, 20);
     ctx.fillStyle = '#FFFFFF';
     ctx.fill();
     ctx.restore();
 
-    // Header
     ctx.save();
-    drawRoundedRect(ctx, cardX, cardY, cardW, HEADER_H, 24);
+    drawRoundedRect(ctx, cardX, cardY, CARD_W, CARD_H, 20);
     ctx.clip();
-    ctx.fillStyle = '#0F172A';
-    ctx.fillRect(cardX, cardY, cardW, HEADER_H);
-    ctx.fillStyle = '#F16315';
-    ctx.fillRect(cardX, cardY, cardW, 6);
+    ctx.fillStyle = BRAND_ORANGE;
+    ctx.fillRect(cardX, cardY, CARD_W, 5);
     ctx.restore();
 
-    drawRoundedRect(ctx, PAD, cardY + 24, 38, 38, 10);
-    ctx.fillStyle = '#F16315';
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = `900 18px ${FONT_SANS}`;
-    ctx.textAlign = 'center';
-    ctx.fillText('$', PAD + 19, cardY + 49);
-    ctx.textAlign = 'left';
+    drawRoundedRect(ctx, cardX, cardY, CARD_W, CARD_H, 20);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.stroke();
 
-    ctx.fillStyle = '#F8FAFC';
-    ctx.font = `900 22px ${FONT_SANS}`;
-    ctx.fillText('RESUMEN SEMANAL DE CAJA', PAD + 50, cardY + 43);
+    // 1. Header
+    const dividerY = drawEditorialHeader(ctx, logoImg, {
+        cardX,
+        cardY,
+        cardW: CARD_W,
+        padX: PAD_X,
+        title: 'RESUMEN SEMANAL DE CAJA',
+        subtitleDate: `${formatSpanishDateShort(week.weekStart)} al ${formatSpanishDateShort(week.weekEnd)}`,
+        badgeText: 'REPORTE SEMANAL',
+        isClosed: true,
+    });
 
-    ctx.fillStyle = '#94A3B8';
-    ctx.font = `700 11px ${FONT_SANS}`;
-    ctx.fillText('CARMD OS  •  CONTROL DE EFECTIVO DEL TALLER', PAD + 50, cardY + 61);
+    let curY = dividerY + 20;
 
-    ctx.fillStyle = '#E2E8F0';
-    ctx.font = `700 15px ${FONT_SANS}`;
-    ctx.fillText(
-        `Semana: ${formatSpanishDateShort(week.weekStart)} al ${formatSpanishDateShort(week.weekEnd)}`,
-        PAD,
-        cardY + 100
-    );
-
-    const badgeLabel = 'CORTE SEMANAL';
-    ctx.font = `800 11px ${FONT_SANS}`;
-    const badgeW = ctx.measureText(badgeLabel).width + 24;
-    const badgeX = W - PAD - badgeW;
-    drawRoundedRect(ctx, badgeX, cardY + 82, badgeW, 26, 13);
-    ctx.fillStyle = '#F16315';
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.textAlign = 'center';
-    ctx.fillText(badgeLabel, badgeX + badgeW / 2, cardY + 99);
-    ctx.textAlign = 'left';
-
-    let curY = cardY + HEADER_H + 20;
-
-    // 2x2 KPIs
-    const gap = 14;
-    const boxW = (INNER_W - gap) / 2;
-    const boxH = 95;
-
-    const adjSub =
+    // 2. Hero Block
+    const adjNote =
         Math.abs(week.netIntraWeekAdjustments) >= 0.01
             ? `Ajustes en semana: ${week.netIntraWeekAdjustments > 0 ? '+' : ''}${formatMXN(week.netIntraWeekAdjustments)}`
-            : 'Sin ajustes extraordinarios';
+            : `Apertura ${formatSpanishDateShort(week.weekStart)}`;
 
-    const kpis = [
-        {
-            x: PAD,
-            y: curY,
-            bg: '#F8FAFC',
-            border: '#E2E8F0',
+    const eqBase = `${formatMXN(week.openingBalance)} + ${formatMXN(week.totalCobros)} − ${formatMXN(week.totalGastos)}`;
+    const heroEq =
+        Math.abs(week.netIntraWeekAdjustments) >= 0.01
+            ? `${eqBase} ${week.netIntraWeekAdjustments > 0 ? '+' : '−'} ${formatMXN(Math.abs(week.netIntraWeekAdjustments))}`
+            : eqBase;
+
+    curY = drawFinancialHeroBlock(ctx, {
+        x: leftX,
+        y: curY,
+        w: INNER_W,
+        heroLabel: 'EFECTIVO FINAL AL CIERRE DE SEMANA',
+        heroBalance: week.closingBalance,
+        heroEquation: heroEq,
+        col1: {
             label: 'CAJA INICIAL SEMANA',
-            labelColor: '#64748B',
             value: formatMXN(week.openingBalance),
-            valueColor: '#0F172A',
-            sub: adjSub,
-            subColor: Math.abs(week.netIntraWeekAdjustments) >= 0.01 ? '#B45309' : '#94A3B8',
+            sub: adjNote,
+            isAdjusted: Math.abs(week.netIntraWeekAdjustments) >= 0.01,
         },
-        {
-            x: PAD + boxW + gap,
-            y: curY,
-            bg: '#ECFDF5',
-            border: '#A7F3D0',
-            label: '+ TOTAL COBROS SEMANA',
-            labelColor: '#059669',
+        col2: {
+            label: '+ COBROS SEMANA',
             value: `+${formatMXN(week.totalCobros)}`,
-            valueColor: '#047857',
             sub: 'Total entradas en efectivo',
-            subColor: '#10B981',
         },
-        {
-            x: PAD,
-            y: curY + boxH + gap,
-            bg: '#FFF1F2',
-            border: '#FECDD3',
-            label: '- TOTAL GASTOS SEMANA',
-            labelColor: '#E11D48',
+        col3: {
+            label: '− GASTOS SEMANA',
             value: `-${formatMXN(week.totalGastos)}`,
-            valueColor: '#BE123C',
             sub: 'Total salidas en efectivo',
-            subColor: '#F43F5E',
         },
-        {
-            x: PAD + boxW + gap,
-            y: curY + boxH + gap,
-            bg: '#0F172A',
-            border: '#0F172A',
-            label: 'EFECTIVO FINAL EN CAJA',
-            labelColor: '#FB923C',
-            value: formatMXN(week.closingBalance),
-            valueColor: '#FFFFFF',
-            sub: 'Saldo disponible al cierre',
-            subColor: '#94A3B8',
-        },
-    ];
+    });
 
-    for (const k of kpis) {
-        drawRoundedRect(ctx, k.x, k.y, boxW, boxH, 16);
-        ctx.fillStyle = k.bg;
-        ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = k.border;
-        ctx.stroke();
-
-        ctx.fillStyle = k.labelColor;
-        ctx.font = `800 11px ${FONT_SANS}`;
-        ctx.fillText(k.label, k.x + 18, k.y + 24);
-
-        ctx.fillStyle = k.valueColor;
-        ctx.font = `900 26px ${FONT_SANS}`;
-        ctx.fillText(k.value, k.x + 18, k.y + 57);
-
-        ctx.fillStyle = k.subColor;
-        ctx.font = `600 11px ${FONT_SANS}`;
-        ctx.fillText(k.sub, k.x + 18, k.y + 78);
-    }
-
-    curY += KPI_GRID_H + 24;
-
-    // Day-by-day Table Header
-    drawRoundedRect(ctx, PAD, curY, INNER_W, 36, 10);
-    ctx.fillStyle = '#F1F5F9';
+    // 3. Enclosed Day-by-Day Table
+    curY += 18;
+    ctx.save();
+    drawRoundedRect(ctx, leftX, curY, INNER_W, TABLE_H, 14);
+    ctx.fillStyle = '#FFFFFF';
     ctx.fill();
+    ctx.clip();
 
-    const colDay = PAD + 14;
-    const colIni = PAD + 250;
-    const colCob = PAD + 395;
-    const colGas = PAD + 540;
-    const colFin = PAD + INNER_W - 14;
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(leftX, curY, INNER_W, 38);
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(leftX, curY + 38.5);
+    ctx.lineTo(leftX + INNER_W, curY + 38.5);
+    ctx.stroke();
+
+    const colDay = leftX + 16;
+    const colIni = leftX + 255;
+    const colCob = leftX + 400;
+    const colGas = leftX + 545;
+    const colFin = leftX + INNER_W - 16;
 
     ctx.fillStyle = '#475569';
-    ctx.font = `800 11px ${FONT_SANS}`;
-    ctx.fillText('DÍA', colDay, curY + 22);
+    ctx.font = `800 10.5px ${FONT_SANS}`;
+    ctx.fillText('DÍA DE LA SEMANA', colDay, curY + 23);
     ctx.textAlign = 'right';
-    ctx.fillText('INICIAL', colIni, curY + 22);
-    ctx.fillText('+ COBROS', colCob, curY + 22);
-    ctx.fillText('- GASTOS', colGas, curY + 22);
-    ctx.fillText('CIERRE', colFin, curY + 22);
+    ctx.fillText('CAJA INICIAL', colIni, curY + 23);
+    ctx.fillText('+ COBROS', colCob, curY + 23);
+    ctx.fillText('− GASTOS', colGas, curY + 23);
+    ctx.fillText('CIERRE', colFin, curY + 23);
     ctx.textAlign = 'left';
 
-    curY += 42;
-
+    let rowY = curY + 38;
     week.days.forEach((d, idx) => {
         const hasActivity = d.movementsCount > 0 || d.isAdjusted;
         const rowH = 40;
         if (idx % 2 === 1) {
-            drawRoundedRect(ctx, PAD, curY, INNER_W, rowH, 8);
             ctx.fillStyle = '#F8FAFC';
-            ctx.fill();
+            ctx.fillRect(leftX, rowY, INNER_W, rowH);
         }
 
         ctx.fillStyle = hasActivity ? '#0F172A' : '#94A3B8';
         ctx.font = `${hasActivity ? '700' : '500'} 13px ${FONT_SANS}`;
-        const adjMark = d.isAdjusted ? ' *' : '';
-        ctx.fillText(`${formatSpanishDateShort(d.date)}${adjMark}`, colDay, curY + 25);
+        const label = formatSpanishDateShort(d.date);
+        ctx.fillText(label, colDay, rowY + 25);
+
+        if (d.isAdjusted) {
+            const lw = ctx.measureText(label).width;
+            drawPill(ctx, colDay + lw + 8, rowY + 11, 'Ajuste', {
+                bg: '#FFFBEB',
+                fg: '#B45309',
+                border: '#FDE68A',
+                font: `800 9.5px ${FONT_SANS}`,
+                height: 18,
+                padX: 6,
+            });
+        }
 
         ctx.textAlign = 'right';
         ctx.fillStyle = hasActivity ? '#475569' : '#CBD5E1';
         ctx.font = `600 13px ${FONT_SANS}`;
-        ctx.fillText(formatMXN(d.effectiveInitial), colIni, curY + 25);
+        ctx.fillText(formatMXN(d.effectiveInitial), colIni, rowY + 25);
 
         ctx.fillStyle = d.totalCobros > 0 ? '#047857' : '#CBD5E1';
         ctx.font = `700 13px ${FONT_SANS}`;
-        ctx.fillText(d.totalCobros > 0 ? `+${formatMXN(d.totalCobros)}` : '$0.00', colCob, curY + 25);
+        ctx.fillText(d.totalCobros > 0 ? `+${formatMXN(d.totalCobros)}` : '$0.00', colCob, rowY + 25);
 
         ctx.fillStyle = d.totalGastos > 0 ? '#BE123C' : '#CBD5E1';
-        ctx.fillText(d.totalGastos > 0 ? `-${formatMXN(d.totalGastos)}` : '$0.00', colGas, curY + 25);
+        ctx.fillText(d.totalGastos > 0 ? `-${formatMXN(d.totalGastos)}` : '$0.00', colGas, rowY + 25);
 
         ctx.fillStyle = hasActivity ? '#0F172A' : '#94A3B8';
         ctx.font = `800 13px ${FONT_SANS}`;
-        ctx.fillText(formatMXN(d.closingBalance), colFin, curY + 25);
+        ctx.fillText(formatMXN(d.closingBalance), colFin, rowY + 25);
         ctx.textAlign = 'left';
 
-        curY += 42;
+        rowY += rowH;
     });
 
-    curY += 16;
+    ctx.restore();
+    drawRoundedRect(ctx, leftX, curY, INNER_W, TABLE_H, 14);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.stroke();
 
-    // Expenses by Category Section
-    drawRoundedRect(ctx, PAD, curY, INNER_W, 34, 10);
-    ctx.fillStyle = '#FFF1F2';
+    curY += TABLE_H + 16;
+
+    // 4. Enclosed Expenses by Category Card
+    ctx.save();
+    drawRoundedRect(ctx, leftX, curY, INNER_W, CAT_TABLE_H, 14);
+    ctx.fillStyle = '#FFFFFF';
     ctx.fill();
-    ctx.fillStyle = '#BE123C';
-    ctx.font = `900 12px ${FONT_SANS}`;
-    ctx.fillText('RESUMEN DE GASTOS POR CATEGORÍA', PAD + 14, curY + 21);
+    ctx.clip();
+
+    ctx.fillStyle = '#FFF1F2';
+    ctx.fillRect(leftX, curY, INNER_W, 38);
+    ctx.strokeStyle = '#FECDD3';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(leftX, curY + 38.5);
+    ctx.lineTo(leftX + INNER_W, curY + 38.5);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(leftX + 18, curY + 19, 4, 0, Math.PI * 2);
+    ctx.fillStyle = '#F43F5E';
+    ctx.fill();
+
+    ctx.fillStyle = '#0F172A';
+    ctx.font = `800 11.5px ${FONT_SANS}`;
+    ctx.fillText('DESGLOSE DE GASTOS POR CATEGORÍA', leftX + 29, curY + 23);
+
     ctx.textAlign = 'right';
-    ctx.fillText(`-${formatMXN(week.totalGastos)}`, PAD + INNER_W - 14, curY + 21);
+    ctx.fillStyle = '#BE123C';
+    ctx.font = `800 13px ${FONT_SANS}`;
+    ctx.fillText(`-${formatMXN(week.totalGastos)}`, leftX + INNER_W - 16, curY + 24);
     ctx.textAlign = 'left';
 
-    curY += 42;
-
+    let catY = curY + 38;
     if (week.gastosByCategory.length === 0) {
-        ctx.fillStyle = '#94A3B8';
-        ctx.font = `600 13px ${FONT_SANS}`;
-        ctx.fillText('Sin gastos registrados en esta semana.', PAD + 14, curY + 20);
-        curY += 34;
+        ctx.fillStyle = '#64748B';
+        ctx.font = `500 12.5px ${FONT_SANS}`;
+        ctx.fillText('Sin gastos registrados en esta semana.', leftX + 18, catY + 24);
     } else {
-        for (const cat of week.gastosByCategory) {
+        week.gastosByCategory.forEach((cat) => {
             const pct = week.totalGastos > 0 ? Math.round((cat.amount / week.totalGastos) * 100) : 0;
             ctx.fillStyle = '#1E293B';
             ctx.font = `700 13px ${FONT_SANS}`;
-            ctx.fillText(`${cat.category} (${cat.count})`, PAD + 14, curY + 20);
+            ctx.fillText(`${cat.category} (${cat.count})`, leftX + 16, catY + 23);
 
-            // Progress bar
-            const barX = PAD + 310;
-            const barW = 210;
-            drawRoundedRect(ctx, barX, curY + 10, barW, 10, 5);
+            const barX = leftX + 320;
+            const barW = 200;
+            drawRoundedRect(ctx, barX, catY + 13, barW, 8, 4);
             ctx.fillStyle = '#F1F5F9';
             ctx.fill();
             if (pct > 0) {
-                drawRoundedRect(ctx, barX, curY + 10, Math.max(10, (barW * pct) / 100), 10, 5);
+                drawRoundedRect(ctx, barX, catY + 13, Math.max(8, (barW * pct) / 100), 8, 4);
                 ctx.fillStyle = '#F43F5E';
                 ctx.fill();
             }
@@ -922,58 +1273,44 @@ export async function generateWeeklyReportImage(
             ctx.textAlign = 'right';
             ctx.fillStyle = '#BE123C';
             ctx.font = `800 13px ${FONT_SANS}`;
-            ctx.fillText(`-${formatMXN(cat.amount)}`, PAD + INNER_W - 14, curY + 20);
+            ctx.fillText(`-${formatMXN(cat.amount)}`, leftX + INNER_W - 16, catY + 23);
             ctx.textAlign = 'left';
-            curY += 34;
-        }
+            catY += 36;
+        });
     }
 
-    // Optional adjustments box
+    ctx.restore();
+    drawRoundedRect(ctx, leftX, curY, INNER_W, CAT_TABLE_H, 14);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.stroke();
+
+    curY += CAT_TABLE_H;
+
+    // 5. Weekly Adjustments Audit Box
     if (hasAdjustments) {
-        curY += 14;
-        drawRoundedRect(ctx, PAD, curY, INNER_W, ADJ_SECTION_H, 12);
+        curY += 16;
+        drawRoundedRect(ctx, leftX, curY, INNER_W, ADJ_H, 12);
         ctx.fillStyle = '#FFFBEB';
         ctx.fill();
-        ctx.strokeStyle = '#FDE68A';
         ctx.lineWidth = 1;
+        ctx.strokeStyle = '#FDE68A';
         ctx.stroke();
 
-        ctx.fillStyle = '#B45309';
+        ctx.fillStyle = '#92400E';
         ctx.font = `800 11px ${FONT_SANS}`;
-        ctx.fillText('* AJUSTES / EDICIONES DE CAJA INICIAL EN LA SEMANA:', PAD + 14, curY + 22);
+        ctx.fillText('Ajustes manuales en Caja Inicial durante la semana', leftX + 16, curY + 21);
 
         ctx.fillStyle = '#78350F';
         ctx.font = `600 12px ${FONT_SANS}`;
         week.adjustments.forEach((a, i) => {
-            const line = `${formatSpanishDateShort(a.date)}: ${formatMXN(a.previousAmount)} → ${formatMXN(a.newAmount)} • Motivo: ${a.reason || 'Sin motivo'}`;
-            const truncated = line.length > 92 ? `${line.slice(0, 90)}…` : line;
-            ctx.fillText(truncated, PAD + 14, curY + 44 + i * 24);
+            const line = `${formatSpanishDateShort(a.date)}: ${formatMXN(a.previousAmount)} → ${formatMXN(a.newAmount)}  •  Motivo: ${a.reason || 'Sin motivo'}`;
+            ctx.fillText(truncateSingleLine(ctx, line, INNER_W - 32), leftX + 16, curY + 41 + i * 22);
         });
     }
 
-    // Footer
-    const footerY = totalHeight - PAD - 22;
-    ctx.strokeStyle = '#E2E8F0';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(PAD, footerY - 16);
-    ctx.lineTo(W - PAD, footerY - 16);
-    ctx.stroke();
-
-    ctx.fillStyle = '#94A3B8';
-    ctx.font = `700 11px ${FONT_SANS}`;
-    ctx.fillText('CarMD OS • Control Semanal de Efectivo', PAD, footerY);
-
-    const generatedAt = new Date().toLocaleString('es-MX', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-    });
-    ctx.textAlign = 'right';
-    ctx.fillText(`Generado: ${generatedAt}`, W - PAD, footerY);
-    ctx.textAlign = 'left';
+    // 6. Footer
+    drawFooter(ctx, cardX, CARD_W, PAD_X, cardY + CARD_H - 18);
 
     return canvasToPngOutput(canvas, `Resumen_Semanal_Caja_CarMD_${week.weekStart}.png`);
 }

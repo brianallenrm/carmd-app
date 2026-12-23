@@ -1,10 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-    Wallet,
     ArrowDownLeft,
     ArrowUpRight,
     Calendar,
@@ -18,8 +16,6 @@ import {
     Share2,
     MessageCircle,
     RefreshCw,
-    LayoutDashboard,
-    Wrench,
     Search,
     CheckCircle2,
     Lock,
@@ -46,11 +42,13 @@ import {
     parseCurrencyInput,
     shiftYMD,
 } from "@/types/caja";
+import { cleanVehicleInfo } from "@/lib/caja-report-image";
 import MovementModal, { FloorVehicleOption } from "./_components/MovementModal";
 import AdjustInitialModal from "./_components/AdjustInitialModal";
 import ShareReportModal from "./_components/ShareReportModal";
 
 const DENOMINATIONS = [1000, 500, 200, 100, 50, 20] as const;
+const EASE_OUT_EXPO = [0.23, 1, 0.32, 1] as const;
 
 export default function ControlDeCajaPage() {
     const todayYMD = useMemo(() => getMexicoDateString(), []);
@@ -172,7 +170,7 @@ export default function ControlDeCajaPage() {
                     plates: plate,
                     brand: v.vehicle?.brand || "",
                     model: v.vehicle?.model || "",
-                    year: v.vehicle?.year || "",
+                    year: String(v.vehicle?.year || "").replace(/\bmod\.\s*/gi, "").trim(),
                     clientName: v.client?.name || "",
                     status: v.status || "",
                     isActiveOnFloor: !isInactive,
@@ -205,13 +203,17 @@ export default function ControlDeCajaPage() {
         if (author) persistAuthor(author);
     };
 
+    const isDayClosed = daySummary?.status === "CERRADA";
+
     const openNewMovement = (type: CajaMovementType) => {
+        if (isDayClosed) return;
         setEditingMovement(null);
         setMovementInitialType(type);
         setMovementModalOpen(true);
     };
 
     const openEditMovement = (mov: CajaMovement) => {
+        if (isDayClosed) return;
         setEditingMovement(mov);
         setMovementInitialType(mov.type);
         setMovementModalOpen(true);
@@ -223,7 +225,7 @@ export default function ControlDeCajaPage() {
     };
 
     const handleDeleteConfirmed = async () => {
-        if (!deletingMovement) return;
+        if (!deletingMovement || isDayClosed) return;
         setIsDeleting(true);
         try {
             const res = await fetch(
@@ -318,74 +320,80 @@ export default function ControlDeCajaPage() {
     const gastosCount = daySummary?.movements.filter((m) => m.type === "GASTO").length || 0;
 
     return (
-        <div className="min-h-screen bg-slate-50/70 pb-28 sm:pb-16">
-            {/* Top Sticky Header (Matches Centro de Control & Piso) */}
-            <header className="bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-30 shadow-sm">
-                <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                        <div className="bg-[#f16315] p-2.5 rounded-xl text-white shadow-lg shadow-orange-500/25 flex-shrink-0">
-                            <Wallet size={20} />
-                        </div>
-                        <div>
+        <div className="min-h-screen bg-slate-50 text-slate-900 pb-28 sm:pb-16 selection:bg-[#f16315] selection:text-white">
+            {/* Self-Contained Header (No links to other /os admin tools) */}
+            <header className="bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-30">
+                <div className="max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                            src="/logo.png"
+                            alt="CarMD"
+                            className="h-8 sm:h-9 w-auto object-contain shrink-0"
+                        />
+                        <div className="h-6 w-px bg-slate-200 shrink-0" />
+                        <div className="min-w-0">
                             <div className="flex items-center gap-2">
-                                <h1 className="text-base sm:text-xl font-black text-slate-900 tracking-tight leading-none">
+                                <h1 className="text-sm sm:text-base font-black text-slate-900 tracking-tight leading-none truncate">
                                     CONTROL DE CAJA
                                 </h1>
-                                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse flex-shrink-0" />
+                                <span
+                                    className={`h-2 w-2 rounded-full shrink-0 ${
+                                        isDayClosed
+                                            ? "bg-emerald-500"
+                                            : "bg-[#f16315] animate-pulse"
+                                    }`}
+                                />
                             </div>
-                            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">
-                                CarMD OS • Efectivo en Taller
+                            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider mt-0.5 truncate">
+                                Efectivo en Taller
                             </p>
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
+                        {daySummary && (
+                            <span
+                                className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border ${
+                                    isDayClosed
+                                        ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                        : "bg-orange-50 text-[#c2410c] border-orange-200"
+                                }`}
+                            >
+                                {isDayClosed ? <Lock size={12} /> : <Unlock size={12} />}
+                                {isDayClosed ? "Corte Cerrado" : "Caja Abierta"}
+                            </span>
+                        )}
+
                         <button
                             type="button"
                             onClick={() => fetchLedger(selectedDate, true)}
                             disabled={isRefreshing}
-                            className="p-2 sm:px-3 sm:py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
-                            title="Actualizar datos"
+                            aria-label="Actualizar control de caja"
+                            className="p-2.5 sm:px-3.5 sm:py-2 bg-slate-100 hover:bg-slate-200/80 text-slate-700 rounded-xl text-xs font-bold transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f16315]/50"
                         >
                             <RefreshCw
                                 size={14}
                                 className={isRefreshing ? "animate-spin text-[#f16315]" : "text-slate-600"}
                             />
-                            <span className="hidden md:inline">Actualizar</span>
+                            <span className="hidden sm:inline">Actualizar</span>
                         </button>
-
-                        <Link
-                            href="/os/piso"
-                            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors"
-                        >
-                            <Wrench size={13} />
-                            <span>Piso</span>
-                        </Link>
-
-                        <Link
-                            href="/os/centrodecontrol"
-                            className="flex items-center gap-1.5 px-3 py-1.5 bg-orange-50 hover:bg-orange-100 text-[#f16315] border border-orange-200 rounded-xl text-xs font-bold transition-colors"
-                        >
-                            <LayoutDashboard size={13} />
-                            <span className="hidden sm:inline">Centro de Control</span>
-                            <span className="sm:hidden">Panel</span>
-                        </Link>
                     </div>
                 </div>
             </header>
 
-            <main className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6">
+            <main className="max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-5 sm:space-y-6">
                 {/* View Mode Tabs + Date Selector Bar */}
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                     {/* View Switcher */}
-                    <div className="flex bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-sm self-start">
+                    <div className="flex bg-white p-1 rounded-2xl border border-slate-200/90 self-start">
                         <button
                             type="button"
                             onClick={() => setActiveView("daily")}
-                            className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                            className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f16315]/50 ${
                                 activeView === "daily"
-                                    ? "bg-[#f16315] text-white shadow-md shadow-orange-500/20"
-                                    : "text-slate-400 hover:text-slate-700 hover:bg-slate-50"
+                                    ? "bg-[#f16315] text-white shadow-sm"
+                                    : "text-slate-500 hover:text-slate-800 hover:bg-slate-50"
                             }`}
                         >
                             <Calendar size={14} />
@@ -394,10 +402,10 @@ export default function ControlDeCajaPage() {
                         <button
                             type="button"
                             onClick={() => setActiveView("weekly")}
-                            className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                            className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f16315]/50 ${
                                 activeView === "weekly"
-                                    ? "bg-[#f16315] text-white shadow-md shadow-orange-500/20"
-                                    : "text-slate-400 hover:text-slate-700 hover:bg-slate-50"
+                                    ? "bg-[#f16315] text-white shadow-sm"
+                                    : "text-slate-500 hover:text-slate-800 hover:bg-slate-50"
                             }`}
                         >
                             <CalendarDays size={14} />
@@ -406,7 +414,7 @@ export default function ControlDeCajaPage() {
                     </div>
 
                     {/* Date / Week Navigator */}
-                    <div className="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-2xl border border-slate-200/80 shadow-sm">
+                    <div className="flex items-center gap-1.5 bg-white px-2 py-1.5 rounded-2xl border border-slate-200/90">
                         <button
                             type="button"
                             onClick={() =>
@@ -414,18 +422,18 @@ export default function ControlDeCajaPage() {
                                     shiftYMD(d, activeView === "daily" ? -1 : -7)
                                 )
                             }
-                            className="p-2 rounded-xl hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
-                            title={activeView === "daily" ? "Día anterior" : "Semana anterior"}
+                            aria-label={activeView === "daily" ? "Día anterior" : "Semana anterior"}
+                            className="p-2 rounded-xl hover:bg-slate-100 text-slate-600 transition-[background-color,transform] duration-150 ease-out active:scale-[0.96] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f16315]/50"
                         >
                             <ChevronLeft size={18} />
                         </button>
 
-                        <label className="relative flex items-center gap-2 px-2 py-1 rounded-xl hover:bg-slate-50 cursor-pointer flex-1 justify-center min-w-[180px]">
+                        <label className="relative flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-slate-50 cursor-pointer flex-1 justify-center min-w-[180px]">
                             <Calendar size={14} className="text-[#f16315] shrink-0" />
-                            <span className="text-xs sm:text-sm font-black text-slate-800 whitespace-nowrap">
+                            <span className="text-xs sm:text-sm font-black text-slate-900 whitespace-nowrap">
                                 {activeView === "daily" ? (
                                     <>
-                                        {isToday ? "Hoy • " : ""}
+                                        {isToday ? "Hoy · " : ""}
                                         {formatSpanishDateShort(selectedDate)}
                                     </>
                                 ) : weekSummary ? (
@@ -436,6 +444,7 @@ export default function ControlDeCajaPage() {
                             </span>
                             <input
                                 type="date"
+                                aria-label="Seleccionar fecha"
                                 value={selectedDate}
                                 onChange={(e) => {
                                     if (e.target.value) setSelectedDate(e.target.value);
@@ -448,7 +457,7 @@ export default function ControlDeCajaPage() {
                             <button
                                 type="button"
                                 onClick={() => setSelectedDate(todayYMD)}
-                                className="px-2.5 py-1 rounded-lg bg-orange-50 text-[#f16315] border border-orange-200 text-[11px] font-black uppercase hover:bg-orange-100 transition-colors cursor-pointer"
+                                className="px-2.5 py-1 rounded-lg bg-orange-50 text-[#c2410c] border border-orange-200 text-[11px] font-black uppercase hover:bg-orange-100 transition-colors cursor-pointer"
                             >
                                 Hoy
                             </button>
@@ -461,8 +470,8 @@ export default function ControlDeCajaPage() {
                                     shiftYMD(d, activeView === "daily" ? 1 : 7)
                                 )
                             }
-                            className="p-2 rounded-xl hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
-                            title={activeView === "daily" ? "Día siguiente" : "Semana siguiente"}
+                            aria-label={activeView === "daily" ? "Día siguiente" : "Semana siguiente"}
+                            className="p-2 rounded-xl hover:bg-slate-100 text-slate-600 transition-[background-color,transform] duration-150 ease-out active:scale-[0.96] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f16315]/50"
                         >
                             <ChevronRight size={18} />
                         </button>
@@ -471,20 +480,20 @@ export default function ControlDeCajaPage() {
 
                 {/* Loading & Error States */}
                 {isLoading ? (
-                    <div className="bg-white rounded-3xl border border-slate-200/80 p-16 flex flex-col items-center justify-center gap-3 shadow-sm">
-                        <Loader2 size={32} className="text-[#f16315] animate-spin" />
-                        <p className="text-sm font-bold text-slate-500">
+                    <div className="bg-white rounded-2xl border border-slate-200/90 p-16 flex flex-col items-center justify-center gap-3">
+                        <Loader2 size={30} className="text-[#f16315] animate-spin" />
+                        <p className="text-sm font-bold text-slate-600">
                             Cargando control de caja...
                         </p>
                     </div>
                 ) : loadError ? (
-                    <div className="bg-rose-50 rounded-3xl border border-rose-200 p-8 text-center space-y-3">
+                    <div className="bg-rose-50 rounded-2xl border border-rose-200 p-8 text-center space-y-3">
                         <AlertTriangle size={28} className="text-rose-600 mx-auto" />
                         <p className="text-sm font-bold text-rose-800">{loadError}</p>
                         <button
                             type="button"
                             onClick={() => fetchLedger(selectedDate)}
-                            className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold cursor-pointer"
+                            className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
                         >
                             Reintentar
                         </button>
@@ -493,43 +502,51 @@ export default function ControlDeCajaPage() {
                     /* =====================================================================
                      * DAILY VIEW (CORTE DIARIO)
                      * ===================================================================== */
-                    <div className="space-y-6">
+                    <div className="space-y-5">
                         {/* 4 Financial KPI Cards */}
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                             {/* 1. Caja Inicial */}
                             <div
-                                className={`bg-white rounded-2xl p-4 sm:p-5 border shadow-sm flex flex-col justify-between transition-all ${
+                                className={`bg-white rounded-2xl p-4 sm:p-5 border flex flex-col justify-between ${
                                     daySummary.isAdjusted
-                                        ? "border-amber-300 ring-1 ring-amber-200/60"
-                                        : "border-slate-200/80"
+                                        ? "border-amber-300"
+                                        : "border-slate-200/90"
                                 }`}
                             >
                                 <div className="flex items-start justify-between gap-2">
-                                    <span className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-slate-400">
+                                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
                                         Caja Inicial
                                     </span>
-                                    <button
-                                        type="button"
-                                        onClick={() => setAdjustModalOpen(true)}
-                                        className="flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-orange-50 text-slate-600 hover:text-[#f16315] text-[10px] font-bold transition-colors cursor-pointer"
-                                        title="Editar caja inicial"
-                                    >
-                                        <Pencil size={11} />
-                                        <span>Editar</span>
-                                    </button>
+                                    {isDayClosed ? (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-bold">
+                                            <Lock size={10} />
+                                            Bloqueada
+                                        </span>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={() => setAdjustModalOpen(true)}
+                                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-orange-50 text-slate-700 hover:text-[#c2410c] text-[11px] font-bold transition-colors cursor-pointer"
+                                        >
+                                            <Pencil size={11} />
+                                            <span>Editar</span>
+                                        </button>
+                                    )}
                                 </div>
 
                                 <div className="mt-3">
                                     <p className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums tracking-tight">
                                         {formatMXN(daySummary.effectiveInitial)}
                                     </p>
-                                    <p className="text-[11px] font-semibold text-slate-400 mt-1 leading-snug">
+                                    <p className="text-[11px] font-semibold text-slate-500 mt-1 leading-snug">
                                         {daySummary.isAdjusted ? (
                                             <span className="text-amber-700 font-bold">
                                                 Editada manualmente
                                             </span>
                                         ) : daySummary.carryoverFromDate ? (
                                             `Del corte ${formatSpanishDateShort(daySummary.carryoverFromDate)}`
+                                        ) : isDayClosed ? (
+                                            "Efectivo de apertura"
                                         ) : (
                                             "Toca Editar para fijar fondo"
                                         )}
@@ -538,67 +555,67 @@ export default function ControlDeCajaPage() {
                             </div>
 
                             {/* 2. Cobros */}
-                            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-emerald-200/80 shadow-sm flex flex-col justify-between">
+                            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-emerald-200/90 flex flex-col justify-between">
                                 <div className="flex items-center justify-between">
-                                    <span className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-emerald-700">
+                                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">
                                         + Cobros
                                     </span>
-                                    <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600">
+                                    <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700">
                                         <ArrowDownLeft size={14} />
                                     </span>
                                 </div>
                                 <div className="mt-3">
-                                    <p className="text-xl sm:text-2xl font-black text-emerald-600 tabular-nums tracking-tight">
+                                    <p className="text-xl sm:text-2xl font-black text-emerald-700 tabular-nums tracking-tight">
                                         +{formatMXN(daySummary.totalCobros)}
                                     </p>
-                                    <p className="text-[11px] font-semibold text-slate-400 mt-1">
+                                    <p className="text-[11px] font-semibold text-slate-500 mt-1">
                                         {cobrosCount} {cobrosCount === 1 ? "entrada" : "entradas"} hoy
                                     </p>
                                 </div>
                             </div>
 
                             {/* 3. Gastos */}
-                            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-rose-200/80 shadow-sm flex flex-col justify-between">
+                            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-rose-200/90 flex flex-col justify-between">
                                 <div className="flex items-center justify-between">
-                                    <span className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-rose-700">
-                                        - Gastos
+                                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-rose-800">
+                                        − Gastos
                                     </span>
-                                    <span className="p-1.5 rounded-lg bg-rose-50 text-rose-600">
+                                    <span className="p-1.5 rounded-lg bg-rose-50 text-rose-700">
                                         <ArrowUpRight size={14} />
                                     </span>
                                 </div>
                                 <div className="mt-3">
-                                    <p className="text-xl sm:text-2xl font-black text-rose-600 tabular-nums tracking-tight">
+                                    <p className="text-xl sm:text-2xl font-black text-rose-700 tabular-nums tracking-tight">
                                         -{formatMXN(daySummary.totalGastos)}
                                     </p>
-                                    <p className="text-[11px] font-semibold text-slate-400 mt-1">
+                                    <p className="text-[11px] font-semibold text-slate-500 mt-1">
                                         {gastosCount} {gastosCount === 1 ? "salida" : "salidas"} hoy
                                     </p>
                                 </div>
                             </div>
 
                             {/* 4. Saldo / Efectivo en Caja */}
-                            <div className="bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-800 shadow-lg shadow-slate-900/10 flex flex-col justify-between text-white">
+                            <div className="bg-slate-900 rounded-2xl p-4 sm:p-5 flex flex-col justify-between text-white">
                                 <div className="flex items-center justify-between gap-1">
-                                    <span className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-orange-400">
+                                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-orange-300">
                                         Efectivo en Caja
                                     </span>
                                     <span
                                         className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
-                                            daySummary.status === "CERRADA"
-                                                ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                                                : "bg-orange-500/20 text-orange-300 border border-orange-500/30"
+                                            isDayClosed
+                                                ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/30"
+                                                : "bg-orange-500/20 text-orange-200 border border-orange-400/30"
                                         }`}
                                     >
-                                        {daySummary.status === "CERRADA" ? "Cerrada" : "Abierta"}
+                                        {isDayClosed ? "Cerrada" : "Abierta"}
                                     </span>
                                 </div>
                                 <div className="mt-3">
                                     <p className="text-xl sm:text-2xl font-black text-white tabular-nums tracking-tight">
                                         {formatMXN(daySummary.closingBalance)}
                                     </p>
-                                    <p className="text-[11px] font-medium text-slate-400 mt-1">
-                                        Efectivo físico esperado
+                                    <p className="text-[11px] font-medium text-slate-300 mt-1">
+                                        Inicial + Cobros − Gastos
                                     </p>
                                 </div>
                             </div>
@@ -610,9 +627,9 @@ export default function ControlDeCajaPage() {
                                 <div className="flex items-start gap-2.5">
                                     <AlertTriangle
                                         size={17}
-                                        className="text-amber-600 shrink-0 mt-0.5"
+                                        className="text-amber-700 shrink-0 mt-0.5"
                                     />
-                                    <div className="text-xs text-amber-900 leading-relaxed">
+                                    <div className="text-xs text-amber-950 leading-relaxed">
                                         <span className="font-black uppercase tracking-wide">
                                             Caja Inicial Ajustada:
                                         </span>{" "}
@@ -633,61 +650,108 @@ export default function ControlDeCajaPage() {
                                             Motivo: &ldquo;{daySummary.adjustmentReason || "Sin especificar"}&rdquo;
                                         </span>
                                         {daySummary.adjustedBy && (
-                                            <span className="text-amber-700">
+                                            <span className="text-amber-800">
                                                 {" "}
                                                 ({daySummary.adjustedBy})
                                             </span>
                                         )}
                                     </div>
                                 </div>
+                                {!isDayClosed && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setAdjustModalOpen(true)}
+                                        className="text-xs font-black text-amber-900 hover:text-amber-950 underline self-end sm:self-center shrink-0 cursor-pointer"
+                                    >
+                                        Modificar
+                                    </button>
+                                )}
+                            </div>
+                        )}
+
+                        {/* LOCKED BANNER OR OPEN ACTION BUTTONS */}
+                        {isDayClosed ? (
+                            <div className="bg-white border-2 border-emerald-200 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                                <div className="flex items-start gap-3">
+                                    <div className="p-2.5 rounded-xl bg-emerald-100 text-emerald-800 shrink-0">
+                                        <Lock size={20} />
+                                    </div>
+                                    <div>
+                                        <h2 className="text-sm sm:text-base font-black text-slate-900">
+                                            La caja de este día está cerrada
+                                        </h2>
+                                        <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                                            El registro de cobros y gastos está bloqueado. Si necesitas
+                                            meter otro movimiento o corregir algo, reabre la caja y al
+                                            terminar vuelve a enviar el cierre.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                                    <button
+                                        type="button"
+                                        disabled={isUpdatingStatus}
+                                        onClick={() => handleToggleDayStatus("ABIERTA", false)}
+                                        className="py-3 px-4 rounded-xl bg-[#f16315] hover:bg-[#dc560d] text-white text-xs font-black transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                                    >
+                                        {isUpdatingStatus ? (
+                                            <Loader2 size={15} className="animate-spin" />
+                                        ) : (
+                                            <Unlock size={15} />
+                                        )}
+                                        Reabrir Caja para Meter Movimientos
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => openShareModal("daily")}
+                                        className="py-3 px-4 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs font-black transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
+                                    >
+                                        <MessageCircle size={15} />
+                                        Enviar Cierre por WhatsApp
+                                    </button>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="hidden sm:grid sm:grid-cols-3 gap-3">
                                 <button
                                     type="button"
-                                    onClick={() => setAdjustModalOpen(true)}
-                                    className="text-xs font-black text-amber-800 hover:text-amber-950 underline self-end sm:self-center shrink-0 cursor-pointer"
+                                    onClick={() => openNewMovement("COBRO")}
+                                    className="py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
                                 >
-                                    Modificar
+                                    <ArrowDownLeft size={18} />
+                                    + Registrar Cobro
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => openNewMovement("GASTO")}
+                                    className="py-3.5 px-5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-sm transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
+                                >
+                                    <ArrowUpRight size={18} />
+                                    − Registrar Gasto
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => openShareModal("daily")}
+                                    className="py-3.5 px-5 rounded-2xl bg-[#25D366] hover:bg-[#1ebe5d] text-white font-black text-sm transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
+                                >
+                                    <MessageCircle size={18} />
+                                    Compartir Corte por WhatsApp
                                 </button>
                             </div>
                         )}
 
-                        {/* Primary Desktop/Tablet Action Buttons */}
-                        <div className="hidden sm:grid sm:grid-cols-3 gap-3">
-                            <button
-                                type="button"
-                                onClick={() => openNewMovement("COBRO")}
-                                className="py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow-md shadow-emerald-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                            >
-                                <ArrowDownLeft size={18} />
-                                + Registrar Cobro
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => openNewMovement("GASTO")}
-                                className="py-3.5 px-5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-sm shadow-md shadow-rose-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                            >
-                                <ArrowUpRight size={18} />
-                                - Registrar Gasto
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => openShareModal("daily")}
-                                className="py-3.5 px-5 rounded-2xl bg-[#25D366] hover:bg-[#1ebe5d] text-white font-black text-sm shadow-md shadow-emerald-500/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                            >
-                                <MessageCircle size={18} />
-                                Compartir Corte por WhatsApp
-                            </button>
-                        </div>
-
                         {/* Movements List Card */}
-                        <section className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-4 sm:p-6 space-y-4">
+                        <section className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-6 space-y-4">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div>
-                                    <h2 className="text-base font-black text-slate-900 uppercase tracking-tight">
+                                    <h2 className="text-base font-black text-slate-900 tracking-tight">
                                         Movimientos del Día
                                     </h2>
-                                    <p className="text-xs text-slate-400 font-medium">
+                                    <p className="text-xs text-slate-500 font-medium">
                                         {formatSpanishDateLong(daySummary.date)}
                                     </p>
                                 </div>
@@ -706,10 +770,10 @@ export default function ControlDeCajaPage() {
                                                 key={tab.id}
                                                 type="button"
                                                 onClick={() => setTypeFilter(tab.id)}
-                                                className={`px-3 py-1.5 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                                                className={`px-3 py-1.5 rounded-lg text-[11px] font-black transition-colors cursor-pointer ${
                                                     typeFilter === tab.id
-                                                        ? "bg-white text-slate-900 shadow-sm"
-                                                        : "text-slate-500 hover:text-slate-800"
+                                                        ? "bg-white text-slate-900 shadow-xs"
+                                                        : "text-slate-600 hover:text-slate-900"
                                                 }`}
                                             >
                                                 {tab.label}
@@ -718,7 +782,7 @@ export default function ControlDeCajaPage() {
                                     </div>
 
                                     {daySummary.movementsCount > 2 && (
-                                        <div className="relative flex-1 sm:w-48">
+                                        <div className="relative flex-1 sm:w-52">
                                             <Search
                                                 size={13}
                                                 className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
@@ -737,19 +801,20 @@ export default function ControlDeCajaPage() {
 
                             {/* Movements Items */}
                             {filteredMovements.length === 0 ? (
-                                <div className="py-12 px-4 text-center border-2 border-dashed border-slate-100 rounded-2xl space-y-3">
-                                    <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                                        <Receipt size={24} />
+                                <div className="py-12 px-4 text-center border border-dashed border-slate-200 rounded-2xl space-y-2.5 bg-slate-50/40">
+                                    <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+                                        <Receipt size={22} />
                                     </div>
                                     <div>
-                                        <p className="text-sm font-bold text-slate-700">
+                                        <p className="text-sm font-bold text-slate-800">
                                             {daySummary.movementsCount === 0
-                                                ? "Aún no hay cobros ni gastos registrados en este día"
-                                                : "Ningún movimiento coincide con tu filtro"}
+                                                ? "Sin cobros ni gastos registrados en este día"
+                                                : "Ningún movimiento coincide con tu búsqueda"}
                                         </p>
-                                        <p className="text-xs text-slate-400 mt-1">
-                                            Usa los botones de <strong>+ Cobro</strong> o{" "}
-                                            <strong>- Gasto</strong> para registrar efectivo y recibos.
+                                        <p className="text-xs text-slate-500 mt-1">
+                                            {isDayClosed
+                                                ? "Si necesitas registrar algo más, toca Reabrir Caja arriba."
+                                                : "Usa + Cobro o − Gasto para registrar entradas, salidas y fotos de recibos."}
                                         </p>
                                     </div>
                                 </div>
@@ -757,18 +822,19 @@ export default function ControlDeCajaPage() {
                                 <div className="divide-y divide-slate-100">
                                     {filteredMovements.map((mov) => {
                                         const isCobro = mov.type === "COBRO";
+                                        const cleanedCar = cleanVehicleInfo(mov.vehicleInfo);
                                         return (
                                             <div
                                                 key={mov.id}
-                                                className="py-3.5 first:pt-1 last:pb-1 flex items-start justify-between gap-3 group"
+                                                className="py-3.5 first:pt-1 last:pb-1 flex items-start justify-between gap-3"
                                             >
                                                 <div className="flex items-start gap-3 min-w-0 flex-1">
                                                     {/* Icon */}
                                                     <div
                                                         className={`p-2.5 rounded-xl shrink-0 mt-0.5 ${
                                                             isCobro
-                                                                ? "bg-emerald-50 text-emerald-600"
-                                                                : "bg-rose-50 text-rose-600"
+                                                                ? "bg-emerald-50 text-emerald-700"
+                                                                : "bg-rose-50 text-rose-700"
                                                         }`}
                                                     >
                                                         {isCobro ? (
@@ -779,13 +845,13 @@ export default function ControlDeCajaPage() {
                                                     </div>
 
                                                     {/* Details */}
-                                                    <div className="min-w-0 flex-1 space-y-1">
-                                                        <div className="flex flex-wrap items-center gap-2">
+                                                    <div className="min-w-0 flex-1 space-y-1.5">
+                                                        <div className="flex flex-wrap items-baseline gap-2">
                                                             <p className="text-sm font-extrabold text-slate-900 leading-snug">
                                                                 {mov.concept}
                                                             </p>
                                                             {mov.time && (
-                                                                <span className="text-[11px] font-bold text-slate-400">
+                                                                <span className="text-[11px] font-bold text-slate-400 tabular-nums">
                                                                     {mov.time}
                                                                 </span>
                                                             )}
@@ -793,17 +859,17 @@ export default function ControlDeCajaPage() {
 
                                                         {/* Badges row */}
                                                         <div className="flex flex-wrap items-center gap-1.5">
-                                                            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold">
+                                                            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold">
                                                                 {mov.category}
                                                             </span>
 
                                                             {mov.vehiclePlate && (
-                                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-50 text-[#f16315] border border-orange-200/70 text-[10px] font-black">
+                                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-50 text-[#c2410c] border border-orange-200 text-[11px] font-bold">
                                                                     <Car size={11} />
-                                                                    {mov.vehiclePlate}
-                                                                    {mov.vehicleInfo && (
-                                                                        <span className="font-semibold text-slate-600 hidden sm:inline">
-                                                                            • {mov.vehicleInfo}
+                                                                    <span>{mov.vehiclePlate}</span>
+                                                                    {cleanedCar && (
+                                                                        <span className="font-medium text-slate-700 hidden sm:inline">
+                                                                            · {cleanedCar}
                                                                         </span>
                                                                     )}
                                                                 </span>
@@ -819,7 +885,7 @@ export default function ControlDeCajaPage() {
                                                                             amount: mov.amount,
                                                                         })
                                                                     }
-                                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-bold transition-colors cursor-pointer"
+                                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold transition-colors cursor-pointer"
                                                                 >
                                                                     <Camera size={11} />
                                                                     Ver Recibo
@@ -827,28 +893,34 @@ export default function ControlDeCajaPage() {
                                                             )}
 
                                                             {mov.registeredBy && (
-                                                                <span className="inline-flex items-center gap-1 text-[10px] text-slate-400 font-semibold">
+                                                                <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 font-medium">
                                                                     <User size={10} />
                                                                     {mov.registeredBy}
                                                                 </span>
                                                             )}
                                                         </div>
 
+                                                        {mov.vehiclePlate && cleanedCar && (
+                                                            <p className="text-[11px] text-slate-500 font-medium sm:hidden">
+                                                                {cleanedCar}
+                                                            </p>
+                                                        )}
+
                                                         {mov.editNotes && (
-                                                            <p className="text-[10px] text-amber-700 bg-amber-50/80 px-2 py-0.5 rounded inline-block font-medium">
+                                                            <p className="text-[11px] text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md inline-block font-medium">
                                                                 Editado: {mov.editNotes}
                                                             </p>
                                                         )}
                                                     </div>
                                                 </div>
 
-                                                {/* Amount + Actions */}
+                                                {/* Amount + Actions (Hidden when day is closed) */}
                                                 <div className="flex flex-col items-end gap-1.5 shrink-0">
                                                     <span
                                                         className={`text-sm sm:text-base font-black tabular-nums ${
                                                             isCobro
-                                                                ? "text-emerald-600"
-                                                                : "text-rose-600"
+                                                                ? "text-emerald-700"
+                                                                : "text-rose-700"
                                                         }`}
                                                     >
                                                         {isCobro
@@ -856,24 +928,26 @@ export default function ControlDeCajaPage() {
                                                             : `-${formatMXN(mov.amount)}`}
                                                     </span>
 
-                                                    <div className="flex items-center gap-1">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => openEditMovement(mov)}
-                                                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-                                                            title="Editar movimiento"
-                                                        >
-                                                            <Pencil size={13} />
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setDeletingMovement(mov)}
-                                                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                                                            title="Eliminar movimiento"
-                                                        >
-                                                            <Trash2 size={13} />
-                                                        </button>
-                                                    </div>
+                                                    {!isDayClosed && (
+                                                        <div className="flex items-center gap-1">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openEditMovement(mov)}
+                                                                aria-label={`Editar ${mov.concept}`}
+                                                                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+                                                            >
+                                                                <Pencil size={14} />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setDeletingMovement(mov)}
+                                                                aria-label={`Eliminar ${mov.concept}`}
+                                                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                                            >
+                                                                <Trash2 size={14} />
+                                                            </button>
+                                                        </div>
+                                                    )}
                                                 </div>
                                             </div>
                                         );
@@ -883,43 +957,46 @@ export default function ControlDeCajaPage() {
                         </section>
 
                         {/* End-of-Day Cut & Optional Physical Bill Counter */}
-                        <section className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-4 sm:p-6 space-y-4">
+                        <section className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-6 space-y-4">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                 <div>
-                                    <h3 className="text-sm font-black text-slate-900 uppercase tracking-wide flex items-center gap-2">
-                                        {daySummary.status === "CERRADA" ? (
-                                            <Lock size={15} className="text-emerald-600" />
+                                    <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                                        {isDayClosed ? (
+                                            <Lock size={16} className="text-emerald-600" />
                                         ) : (
-                                            <CheckCircle2 size={15} className="text-[#f16315]" />
+                                            <CheckCircle2 size={16} className="text-[#f16315]" />
                                         )}
-                                        Cierre y Envío de Corte Diario
+                                        {isDayClosed
+                                            ? "Corte Diario Cerrado"
+                                            : "Cierre y Envío de Corte Diario"}
                                     </h3>
-                                    <p className="text-xs text-slate-400">
-                                        Verifica el efectivo físico y comparte el resumen del día con tus
-                                        papás.
+                                    <p className="text-xs text-slate-500 mt-0.5">
+                                        {isDayClosed
+                                            ? "Para modificar movimientos o agregar observaciones, reabre la caja."
+                                            : "Verifica el efectivo físico y cierra el corte para mandarlo por WhatsApp."}
                                     </p>
                                 </div>
 
                                 <button
                                     type="button"
                                     onClick={() => setShowArqueoHelper((v) => !v)}
-                                    className="self-start sm:self-center px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                                    className="self-start sm:self-center px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                                 >
                                     <Calculator size={14} className="text-[#f16315]" />
                                     {showArqueoHelper
                                         ? "Ocultar contador de billetes"
-                                        : "Contar billetes / Arqueo (Opcional)"}
+                                        : "Contar billetes / Arqueo"}
                                 </button>
                             </div>
 
                             {/* Optional Collapsible Bill/Coin Counter */}
                             {showArqueoHelper && (
-                                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">
+                                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
                                     <div className="grid grid-cols-3 sm:grid-cols-7 gap-2">
                                         {DENOMINATIONS.map((denom) => (
                                             <div
                                                 key={denom}
-                                                className="bg-white p-2 rounded-xl border border-slate-200"
+                                                className="bg-white p-2.5 rounded-xl border border-slate-200"
                                             >
                                                 <label className="block text-[10px] font-black text-slate-500">
                                                     Billetes ${denom}
@@ -940,12 +1017,14 @@ export default function ControlDeCajaPage() {
                                                 />
                                             </div>
                                         ))}
-                                        <div className="bg-white p-2 rounded-xl border border-slate-200 col-span-3 sm:col-span-1">
+                                        <div className="bg-white p-2.5 rounded-xl border border-slate-200 col-span-3 sm:col-span-1">
                                             <label className="block text-[10px] font-black text-slate-500">
                                                 Monedas ($)
                                             </label>
                                             <div className="flex items-center mt-1">
-                                                <span className="text-xs font-black text-slate-400 mr-0.5">$</span>
+                                                <span className="text-xs font-black text-slate-400 mr-0.5">
+                                                    $
+                                                </span>
                                                 <input
                                                     type="text"
                                                     inputMode="decimal"
@@ -970,10 +1049,10 @@ export default function ControlDeCajaPage() {
                                     {hasAnyArqueoInput && (
                                         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 text-xs">
                                             <div>
-                                                <span className="text-slate-500 font-semibold">
+                                                <span className="text-slate-600 font-semibold">
                                                     Efectivo contado:{" "}
                                                 </span>
-                                                <strong className="text-slate-900 font-black">
+                                                <strong className="text-slate-900 font-black tabular-nums">
                                                     {formatMXN(countedPhysicalTotal)}
                                                 </strong>
                                             </div>
@@ -985,7 +1064,7 @@ export default function ControlDeCajaPage() {
                                                         ¡Cuadra exacto con la caja!
                                                     </span>
                                                 ) : (
-                                                    <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-black">
+                                                    <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 font-black tabular-nums">
                                                         Diferencia:{" "}
                                                         {countedPhysicalTotal -
                                                             daySummary.closingBalance >
@@ -1008,37 +1087,42 @@ export default function ControlDeCajaPage() {
 
                             {/* Optional Closing Notes */}
                             <div>
-                                <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1.5">
-                                    Observaciones del día (Opcional, aparece en el reporte)
+                                <label className="block text-[11px] font-extrabold text-slate-600 uppercase tracking-wider mb-1.5">
+                                    Observaciones del cierre (Opcional)
                                 </label>
                                 <input
                                     type="text"
+                                    disabled={isDayClosed}
                                     placeholder="Ej. Se dejaron $1,500 en billetes chicos para mañana / Todo cuadró bien"
                                     value={closingNotes}
                                     onChange={(e) => setClosingNotes(e.target.value)}
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-800 focus:bg-white focus:border-[#f16315] focus:outline-none"
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-800 focus:bg-white focus:border-[#f16315] focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
                                 />
                             </div>
 
                             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-1">
-                                {daySummary.status === "CERRADA" ? (
+                                {isDayClosed ? (
                                     <>
                                         <button
                                             type="button"
                                             disabled={isUpdatingStatus}
                                             onClick={() => handleToggleDayStatus("ABIERTA", false)}
-                                            className="px-4 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                                            className="px-4 py-3 rounded-xl bg-orange-50 hover:bg-orange-100 text-[#c2410c] border border-orange-200 text-xs font-black transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                                         >
-                                            <Unlock size={14} />
-                                            Reabrir Caja del Día
+                                            {isUpdatingStatus ? (
+                                                <Loader2 size={15} className="animate-spin" />
+                                            ) : (
+                                                <Unlock size={15} />
+                                            )}
+                                            Reabrir Caja para Editar y Volver a Cerrar
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => openShareModal("daily")}
-                                            className="px-5 py-3 rounded-2xl bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-500/20 flex items-center justify-center gap-2 cursor-pointer"
+                                            className="px-5 py-3 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs sm:text-sm font-black transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
                                         >
                                             <Share2 size={16} />
-                                            Compartir Corte por WhatsApp
+                                            Volver a Enviar Cierre por WhatsApp
                                         </button>
                                     </>
                                 ) : (
@@ -1046,7 +1130,7 @@ export default function ControlDeCajaPage() {
                                         <button
                                             type="button"
                                             onClick={() => openShareModal("daily")}
-                                            className="px-4 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                                            className="px-4 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] flex items-center justify-center gap-1.5 cursor-pointer"
                                         >
                                             <Share2 size={15} />
                                             Vista Previa / Compartir Avance
@@ -1055,7 +1139,7 @@ export default function ControlDeCajaPage() {
                                             type="button"
                                             disabled={isUpdatingStatus}
                                             onClick={() => handleToggleDayStatus("CERRADA", true)}
-                                            className="px-5 py-3 rounded-2xl bg-[#f16315] hover:bg-[#e0580e] text-white text-xs sm:text-sm font-black shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                                            className="px-5 py-3 rounded-xl bg-[#f16315] hover:bg-[#dc560d] text-white text-xs sm:text-sm font-black transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                                         >
                                             {isUpdatingStatus ? (
                                                 <Loader2 size={16} className="animate-spin" />
@@ -1073,53 +1157,53 @@ export default function ControlDeCajaPage() {
                     /* =====================================================================
                      * WEEKLY VIEW (RESUMEN SEMANAL)
                      * ===================================================================== */
-                    <div className="space-y-6">
+                    <div className="space-y-5">
                         {/* Weekly KPI Cards */}
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm">
-                                <span className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-slate-400">
+                            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90">
+                                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
                                     Caja Inicial Semana
                                 </span>
                                 <p className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums mt-3">
                                     {formatMXN(weekSummary.openingBalance)}
                                 </p>
-                                <p className="text-[11px] font-semibold text-slate-400 mt-1">
+                                <p className="text-[11px] font-semibold text-slate-500 mt-1">
                                     Inicio {formatSpanishDateShort(weekSummary.weekStart)}
                                 </p>
                             </div>
 
-                            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-emerald-200/80 shadow-sm">
-                                <span className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-emerald-700">
+                            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-emerald-200/90">
+                                <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">
                                     + Cobros Semana
                                 </span>
-                                <p className="text-xl sm:text-2xl font-black text-emerald-600 tabular-nums mt-3">
+                                <p className="text-xl sm:text-2xl font-black text-emerald-700 tabular-nums mt-3">
                                     +{formatMXN(weekSummary.totalCobros)}
                                 </p>
-                                <p className="text-[11px] font-semibold text-slate-400 mt-1">
+                                <p className="text-[11px] font-semibold text-slate-500 mt-1">
                                     Total entradas en efectivo
                                 </p>
                             </div>
 
-                            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-rose-200/80 shadow-sm">
-                                <span className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-rose-700">
-                                    - Gastos Semana
+                            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-rose-200/90">
+                                <span className="text-[11px] font-extrabold uppercase tracking-wider text-rose-800">
+                                    − Gastos Semana
                                 </span>
-                                <p className="text-xl sm:text-2xl font-black text-rose-600 tabular-nums mt-3">
+                                <p className="text-xl sm:text-2xl font-black text-rose-700 tabular-nums mt-3">
                                     -{formatMXN(weekSummary.totalGastos)}
                                 </p>
-                                <p className="text-[11px] font-semibold text-slate-400 mt-1">
+                                <p className="text-[11px] font-semibold text-slate-500 mt-1">
                                     Total salidas en efectivo
                                 </p>
                             </div>
 
-                            <div className="bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-800 shadow-lg text-white">
-                                <span className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-orange-400">
+                            <div className="bg-slate-900 rounded-2xl p-4 sm:p-5 text-white">
+                                <span className="text-[11px] font-extrabold uppercase tracking-wider text-orange-300">
                                     Efectivo Final en Caja
                                 </span>
                                 <p className="text-xl sm:text-2xl font-black text-white tabular-nums mt-3">
                                     {formatMXN(weekSummary.closingBalance)}
                                 </p>
-                                <p className="text-[11px] font-medium text-slate-400 mt-1">
+                                <p className="text-[11px] font-medium text-slate-300 mt-1">
                                     {Math.abs(weekSummary.netIntraWeekAdjustments) >= 0.01
                                         ? `Incluye ajustes (${
                                               weekSummary.netIntraWeekAdjustments > 0 ? "+" : ""
@@ -1130,20 +1214,21 @@ export default function ControlDeCajaPage() {
                         </div>
 
                         {/* Share Weekly Banner */}
-                        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div>
                                 <h2 className="text-base font-black text-slate-900">
                                     Reporte Semanal ({formatSpanishDateShort(weekSummary.weekStart)} al{" "}
                                     {formatSpanishDateShort(weekSummary.weekEnd)})
                                 </h2>
-                                <p className="text-xs text-slate-500">
-                                    Genera la tarjeta en imagen con todos los días y envíala por WhatsApp.
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                    Genera la imagen con el resumen de toda la semana y envíala por
+                                    WhatsApp.
                                 </p>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => openShareModal("weekly")}
-                                className="py-3 px-5 rounded-2xl bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-500/20 flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+                                className="py-3 px-5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs sm:text-sm font-black transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] flex items-center justify-center gap-2 shrink-0 cursor-pointer"
                             >
                                 <MessageCircle size={18} />
                                 Compartir Semana por WhatsApp
@@ -1151,24 +1236,24 @@ export default function ControlDeCajaPage() {
                         </div>
 
                         {/* Day-by-Day Breakdown Table */}
-                        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
+                        <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
                             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-                                <h3 className="text-sm font-black text-slate-900 uppercase tracking-wide">
+                                <h3 className="text-sm font-black text-slate-900">
                                     Desglose Día por Día
                                 </h3>
-                                <span className="text-[11px] font-semibold text-slate-400">
-                                    Toca un día para ver su detalle
+                                <span className="text-[11px] font-semibold text-slate-500">
+                                    Toca un día para abrir su corte
                                 </span>
                             </div>
 
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left border-collapse">
                                     <thead>
-                                        <tr className="bg-slate-50 text-[10px] font-black text-slate-500 uppercase tracking-wider">
+                                        <tr className="bg-slate-50 text-[10px] font-black text-slate-500 uppercase tracking-wider border-b border-slate-100">
                                             <th className="py-3 px-4">Día</th>
                                             <th className="py-3 px-4 text-right">Caja Inicial</th>
                                             <th className="py-3 px-4 text-right">+ Cobros</th>
-                                            <th className="py-3 px-4 text-right">- Gastos</th>
+                                            <th className="py-3 px-4 text-right">− Gastos</th>
                                             <th className="py-3 px-4 text-right">Cierre</th>
                                         </tr>
                                     </thead>
@@ -1193,8 +1278,13 @@ export default function ControlDeCajaPage() {
                                                                 {formatSpanishDateShort(d.date)}
                                                             </span>
                                                             {d.date === todayYMD && (
-                                                                <span className="px-1.5 py-0.5 rounded bg-orange-100 text-[#f16315] text-[9px] font-black uppercase">
+                                                                <span className="px-1.5 py-0.5 rounded bg-orange-100 text-[#c2410c] text-[9px] font-black uppercase">
                                                                     Hoy
+                                                                </span>
+                                                            )}
+                                                            {d.status === "CERRADA" && (
+                                                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-black uppercase">
+                                                                    Cerrada
                                                                 </span>
                                                             )}
                                                             {d.isAdjusted && (
@@ -1210,7 +1300,7 @@ export default function ControlDeCajaPage() {
                                                     <td
                                                         className={`py-3.5 px-4 text-right tabular-nums font-bold ${
                                                             d.totalCobros > 0
-                                                                ? "text-emerald-600"
+                                                                ? "text-emerald-700"
                                                                 : "text-slate-300"
                                                         }`}
                                                     >
@@ -1221,7 +1311,7 @@ export default function ControlDeCajaPage() {
                                                     <td
                                                         className={`py-3.5 px-4 text-right tabular-nums font-bold ${
                                                             d.totalGastos > 0
-                                                                ? "text-rose-600"
+                                                                ? "text-rose-700"
                                                                 : "text-slate-300"
                                                         }`}
                                                     >
@@ -1249,12 +1339,12 @@ export default function ControlDeCajaPage() {
                         {/* Categories Breakdown Grid */}
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             {/* Gastos por categoría */}
-                            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 space-y-3">
-                                <h3 className="text-xs font-black text-rose-700 uppercase tracking-wider">
+                            <div className="bg-white rounded-2xl border border-slate-200/90 p-5 space-y-3">
+                                <h3 className="text-xs font-black text-rose-800 uppercase tracking-wider">
                                     Gastos de la Semana por Categoría
                                 </h3>
                                 {weekSummary.gastosByCategory.length === 0 ? (
-                                    <p className="text-xs text-slate-400 py-4">
+                                    <p className="text-xs text-slate-500 py-4">
                                         Sin gastos registrados esta semana.
                                     </p>
                                 ) : (
@@ -1276,7 +1366,7 @@ export default function ControlDeCajaPage() {
                                                                 ({c.count})
                                                             </span>
                                                         </span>
-                                                        <span className="font-black text-rose-600 tabular-nums">
+                                                        <span className="font-black text-rose-700 tabular-nums">
                                                             -{formatMXN(c.amount)}
                                                         </span>
                                                     </div>
@@ -1294,12 +1384,12 @@ export default function ControlDeCajaPage() {
                             </div>
 
                             {/* Cobros por categoría */}
-                            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 space-y-3">
-                                <h3 className="text-xs font-black text-emerald-700 uppercase tracking-wider">
+                            <div className="bg-white rounded-2xl border border-slate-200/90 p-5 space-y-3">
+                                <h3 className="text-xs font-black text-emerald-800 uppercase tracking-wider">
                                     Cobros de la Semana por Categoría
                                 </h3>
                                 {weekSummary.cobrosByCategory.length === 0 ? (
-                                    <p className="text-xs text-slate-400 py-4">
+                                    <p className="text-xs text-slate-500 py-4">
                                         Sin cobros registrados esta semana.
                                     </p>
                                 ) : (
@@ -1321,7 +1411,7 @@ export default function ControlDeCajaPage() {
                                                                 ({c.count})
                                                             </span>
                                                         </span>
-                                                        <span className="font-black text-emerald-600 tabular-nums">
+                                                        <span className="font-black text-emerald-700 tabular-nums">
                                                             +{formatMXN(c.amount)}
                                                         </span>
                                                     </div>
@@ -1341,8 +1431,8 @@ export default function ControlDeCajaPage() {
 
                         {/* Weekly Manual Adjustments Audit */}
                         {weekSummary.adjustments.length > 0 && (
-                            <div className="bg-amber-50/70 rounded-3xl border border-amber-200 p-5 space-y-2.5">
-                                <h3 className="text-xs font-black text-amber-800 uppercase tracking-wider flex items-center gap-1.5">
+                            <div className="bg-amber-50 rounded-2xl border border-amber-200 p-5 space-y-2.5">
+                                <h3 className="text-xs font-black text-amber-900 uppercase tracking-wider flex items-center gap-1.5">
                                     <AlertTriangle size={14} />
                                     Ajustes Manuales de Caja Inicial en la Semana
                                 </h3>
@@ -1350,16 +1440,16 @@ export default function ControlDeCajaPage() {
                                     {weekSummary.adjustments.map((a, idx) => (
                                         <div
                                             key={idx}
-                                            className="text-xs text-amber-950 bg-white/80 rounded-xl px-3.5 py-2.5 border border-amber-200/60 flex flex-wrap items-center justify-between gap-2"
+                                            className="text-xs text-amber-950 bg-white rounded-xl px-3.5 py-2.5 border border-amber-200/70 flex flex-wrap items-center justify-between gap-2"
                                         >
                                             <div>
                                                 <strong>{formatSpanishDateShort(a.date)}:</strong>{" "}
                                                 {formatMXN(a.previousAmount)} →{" "}
-                                                <strong>{formatMXN(a.newAmount)}</strong> • Motivo:{" "}
+                                                <strong>{formatMXN(a.newAmount)}</strong> · Motivo:{" "}
                                                 <em>&ldquo;{a.reason}&rdquo;</em>
                                             </div>
                                             {a.adjustedBy && (
-                                                <span className="text-[11px] font-bold text-amber-700">
+                                                <span className="text-[11px] font-bold text-amber-800">
                                                     {a.adjustedBy}
                                                 </span>
                                             )}
@@ -1374,34 +1464,69 @@ export default function ControlDeCajaPage() {
 
             {/* Mobile Sticky Bottom Quick-Action Bar */}
             {!isLoading && daySummary && (
-                <div className="sm:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-2.5 shadow-lg">
+                <div className="sm:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-2.5">
                     <div className="flex items-center gap-2 max-w-lg mx-auto">
-                        <button
-                            type="button"
-                            onClick={() => openNewMovement("COBRO")}
-                            className="flex-1 py-3 px-3 rounded-2xl bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/20 active:scale-95 transition-transform"
-                        >
-                            <ArrowDownLeft size={16} />
-                            + Cobro
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => openNewMovement("GASTO")}
-                            className="flex-1 py-3 px-3 rounded-2xl bg-rose-600 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-md shadow-rose-600/20 active:scale-95 transition-transform"
-                        >
-                            <ArrowUpRight size={16} />
-                            - Gasto
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() =>
-                                openShareModal(activeView === "weekly" ? "weekly" : "daily")
-                            }
-                            className="py-3 px-3.5 rounded-2xl bg-[#25D366] text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-md shadow-emerald-500/20 active:scale-95 transition-transform"
-                            title="Compartir por WhatsApp"
-                        >
-                            <MessageCircle size={17} />
-                        </button>
+                        {isDayClosed && activeView === "daily" ? (
+                            <>
+                                <button
+                                    type="button"
+                                    disabled={isUpdatingStatus}
+                                    onClick={() => handleToggleDayStatus("ABIERTA", false)}
+                                    className="flex-1 py-3 px-3 rounded-xl bg-[#f16315] text-white text-xs font-black flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform disabled:opacity-50"
+                                >
+                                    {isUpdatingStatus ? (
+                                        <Loader2 size={15} className="animate-spin" />
+                                    ) : (
+                                        <Unlock size={15} />
+                                    )}
+                                    Reabrir Caja para Editar
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => openShareModal("daily")}
+                                    aria-label="Enviar cierre por WhatsApp"
+                                    className="py-3 px-4 rounded-xl bg-[#25D366] text-white text-xs font-black flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform"
+                                >
+                                    <MessageCircle size={17} />
+                                </button>
+                            </>
+                        ) : (
+                            <>
+                                {!isDayClosed && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={() => openNewMovement("COBRO")}
+                                            className="flex-1 py-3 px-3 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform"
+                                        >
+                                            <ArrowDownLeft size={16} />
+                                            + Cobro
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => openNewMovement("GASTO")}
+                                            className="flex-1 py-3 px-3 rounded-xl bg-rose-600 text-white text-xs font-black flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform"
+                                        >
+                                            <ArrowUpRight size={16} />
+                                            − Gasto
+                                        </button>
+                                    </>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        openShareModal(activeView === "weekly" ? "weekly" : "daily")
+                                    }
+                                    aria-label="Compartir por WhatsApp"
+                                    className={`${
+                                        isDayClosed ? "flex-1" : ""
+                                    } py-3 px-3.5 rounded-xl bg-[#25D366] text-white text-xs font-black flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform`}
+                                >
+                                    <MessageCircle size={17} />
+                                    {isDayClosed && <span>Compartir Semana por WhatsApp</span>}
+                                </button>
+                            </>
+                        )}
                     </div>
                 </div>
             )}
@@ -1445,10 +1570,11 @@ export default function ControlDeCajaPage() {
                 {deletingMovement && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
                         <motion.div
-                            initial={{ opacity: 0, scale: 0.95 }}
+                            initial={{ opacity: 0, scale: 0.96 }}
                             animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.95 }}
-                            className="bg-white rounded-3xl p-6 w-full max-w-sm shadow-2xl border border-slate-100 space-y-4 text-center"
+                            exit={{ opacity: 0, scale: 0.96 }}
+                            transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+                            className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-xl border border-slate-200 space-y-4 text-center"
                         >
                             <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
                                 <Trash2 size={22} />
@@ -1457,7 +1583,7 @@ export default function ControlDeCajaPage() {
                                 <h3 className="text-base font-black text-slate-900">
                                     ¿Eliminar este movimiento?
                                 </h3>
-                                <p className="text-xs text-slate-500 mt-1">
+                                <p className="text-xs text-slate-600 mt-1">
                                     <strong>{deletingMovement.concept}</strong> por{" "}
                                     <strong>{formatMXN(deletingMovement.amount)}</strong> se quitará
                                     del corte.
@@ -1467,7 +1593,7 @@ export default function ControlDeCajaPage() {
                                 <button
                                     type="button"
                                     onClick={() => setDeletingMovement(null)}
-                                    className="flex-1 py-3 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                                    className="flex-1 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
                                 >
                                     Cancelar
                                 </button>
@@ -1496,18 +1622,19 @@ export default function ControlDeCajaPage() {
                         className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
                     >
                         <motion.div
-                            initial={{ opacity: 0, scale: 0.95 }}
+                            initial={{ opacity: 0, scale: 0.96 }}
                             animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.95 }}
+                            exit={{ opacity: 0, scale: 0.96 }}
+                            transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
                             onClick={(e) => e.stopPropagation()}
-                            className="bg-white rounded-3xl overflow-hidden max-w-2xl w-full shadow-2xl"
+                            className="bg-white rounded-2xl overflow-hidden max-w-2xl w-full shadow-2xl"
                         >
                             <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
                                 <div className="min-w-0">
                                     <p className="text-sm font-black text-slate-900 truncate">
                                         {lightboxPhoto.title}
                                     </p>
-                                    <p className="text-xs font-bold text-[#f16315]">
+                                    <p className="text-xs font-bold text-[#f16315] tabular-nums">
                                         {formatMXN(lightboxPhoto.amount)}
                                     </p>
                                 </div>
@@ -1516,14 +1643,15 @@ export default function ControlDeCajaPage() {
                                         href={lightboxPhoto.url}
                                         target="_blank"
                                         rel="noopener noreferrer"
+                                        aria-label="Abrir imagen original"
                                         className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700"
-                                        title="Abrir original"
                                     >
                                         <ExternalLink size={16} />
                                     </a>
                                     <button
                                         type="button"
                                         onClick={() => setLightboxPhoto(null)}
+                                        aria-label="Cerrar visor"
                                         className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
                                     >
                                         <X size={18} />
@@ -1531,6 +1659,7 @@ export default function ControlDeCajaPage() {
                                 </div>
                             </div>
                             <div className="bg-slate-900 max-h-[75vh] flex items-center justify-center p-2">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
                                     src={lightboxPhoto.url}
                                     alt={lightboxPhoto.title}

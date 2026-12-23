@@ -37,10 +37,13 @@ import {
     CajaMovement,
     CajaMovementType,
     CajaWeekSummary,
+    formatCurrencyOnBlur,
+    formatLiveCurrencyInput,
     formatMXN,
     formatSpanishDateLong,
     formatSpanishDateShort,
     getMexicoDateString,
+    parseCurrencyInput,
     shiftYMD,
 } from "@/types/caja";
 import MovementModal, { FloorVehicleOption } from "./_components/MovementModal";
@@ -295,7 +298,7 @@ export default function ControlDeCajaPage() {
                 sum += denom * count;
             }
         }
-        const coins = parseFloat(coinsAmount || "0");
+        const coins = parseCurrencyInput(coinsAmount);
         if (Number.isFinite(coins) && coins > 0) {
             sum += coins;
         }
@@ -303,9 +306,10 @@ export default function ControlDeCajaPage() {
     }, [billCounts, coinsAmount]);
 
     const hasAnyArqueoInput = useMemo(() => {
+        const coins = parseCurrencyInput(coinsAmount);
         return (
             Object.values(billCounts).some((v) => Number(v) > 0) ||
-            Number(coinsAmount) > 0
+            (Number.isFinite(coins) && coins > 0)
         );
     }, [billCounts, coinsAmount]);
 
@@ -940,16 +944,26 @@ export default function ControlDeCajaPage() {
                                             <label className="block text-[10px] font-black text-slate-500">
                                                 Monedas ($)
                                             </label>
-                                            <input
-                                                type="number"
-                                                inputMode="decimal"
-                                                min="0"
-                                                step="0.5"
-                                                placeholder="0.00"
-                                                value={coinsAmount}
-                                                onChange={(e) => setCoinsAmount(e.target.value)}
-                                                className="w-full mt-1 text-sm font-black text-slate-900 focus:outline-none tabular-nums"
-                                            />
+                                            <div className="flex items-center mt-1">
+                                                <span className="text-xs font-black text-slate-400 mr-0.5">$</span>
+                                                <input
+                                                    type="text"
+                                                    inputMode="decimal"
+                                                    placeholder="0.00"
+                                                    value={coinsAmount}
+                                                    onChange={(e) =>
+                                                        setCoinsAmount(
+                                                            formatLiveCurrencyInput(e.target.value)
+                                                        )
+                                                    }
+                                                    onBlur={() =>
+                                                        setCoinsAmount((prev) =>
+                                                            formatCurrencyOnBlur(prev)
+                                                        )
+                                                    }
+                                                    className="w-full text-sm font-black text-slate-900 focus:outline-none tabular-nums"
+                                                />
+                                            </div>
                                         </div>
                                     </div>
 

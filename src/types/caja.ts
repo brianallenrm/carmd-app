@@ -179,6 +179,69 @@ export function formatMXN(amount: number): string {
 }
 
 /**
+ * Formats a numeric input string live while the user types (e.g. "1000" -> "1,000", "1000.5" -> "1,000.5").
+ */
+export function formatLiveCurrencyInput(raw: string): string {
+    if (!raw) return '';
+    // Keep only digits and dots
+    const cleaned = raw.replace(/[^0-9.]/g, '');
+    if (!cleaned) return '';
+
+    const dotIndex = cleaned.indexOf('.');
+    const hasDot = dotIndex !== -1;
+
+    let intPart = hasDot ? cleaned.slice(0, dotIndex) : cleaned;
+    const decPart = hasDot
+        ? cleaned
+              .slice(dotIndex + 1)
+              .replace(/\./g, '')
+              .slice(0, 2)
+        : '';
+
+    // Strip leading zeros (keep single '0' if user typed '0' or '.5')
+    intPart = intPart.replace(/^0+(?=\d)/, '');
+    if (!intPart && hasDot) {
+        intPart = '0';
+    }
+
+    const formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return hasDot ? `${formattedInt}.${decPart}` : formattedInt;
+}
+
+/**
+ * Formats a currency input string to full 2-decimal format on blur (e.g. "1,000" -> "1,000.00").
+ */
+export function formatCurrencyOnBlur(raw: string): string {
+    const num = parseCurrencyInput(raw);
+    if (!raw.trim() || !Number.isFinite(num)) return '';
+    return num.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    });
+}
+
+/**
+ * Formats a number into "1,000.00" (without '$' sign) for initializing currency inputs.
+ */
+export function numberToCurrencyInput(amount: number): string {
+    if (!Number.isFinite(amount)) return '';
+    return amount.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    });
+}
+
+/**
+ * Parses a formatted currency input string ("1,000.00") back to a float.
+ */
+export function parseCurrencyInput(raw: string): number {
+    if (!raw) return NaN;
+    const cleaned = raw.replace(/[^0-9.]/g, '');
+    if (!cleaned) return NaN;
+    return parseFloat(cleaned);
+}
+
+/**
  * Formats YYYY-MM-DD into friendly Spanish label like "Miércoles 23 de dic, 2026"
  */
 export function formatSpanishDateLong(ymd: string): string {

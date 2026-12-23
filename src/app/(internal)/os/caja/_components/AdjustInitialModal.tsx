@@ -13,8 +13,12 @@ import {
 } from "lucide-react";
 import {
     CajaDaySummary,
+    formatCurrencyOnBlur,
+    formatLiveCurrencyInput,
     formatMXN,
     formatSpanishDateShort,
+    numberToCurrencyInput,
+    parseCurrencyInput,
 } from "@/types/caja";
 
 interface AdjustInitialModalProps {
@@ -47,7 +51,7 @@ export default function AdjustInitialModal({
 
     useEffect(() => {
         if (!isOpen) return;
-        setAmountStr(String(day.effectiveInitial));
+        setAmountStr(numberToCurrencyInput(day.effectiveInitial));
         setReason("");
         setAdjustedBy(defaultAuthor);
         setError(null);
@@ -55,7 +59,7 @@ export default function AdjustInitialModal({
 
     if (!isOpen) return null;
 
-    const parsedAmount = parseFloat(amountStr.replace(/,/g, ""));
+    const parsedAmount = parseCurrencyInput(amountStr);
     const validAmount = Number.isFinite(parsedAmount) && parsedAmount >= 0;
     const deltaVsAuto = validAmount ? parsedAmount - day.autoInitial : 0;
 
@@ -158,15 +162,19 @@ export default function AdjustInitialModal({
                                 Efectivo Real en Caja Inicial *
                             </label>
                             <div className="flex items-center rounded-2xl border-2 border-slate-200 focus-within:border-[#f16315] bg-white px-4 py-3 transition-colors">
-                                <span className="text-2xl font-black text-[#f16315] mr-2">$</span>
+                                <span className="text-2xl font-black text-[#f16315] mr-1.5 select-none">$</span>
                                 <input
-                                    type="number"
+                                    type="text"
                                     inputMode="decimal"
-                                    step="0.01"
-                                    min="0"
                                     placeholder="0.00"
                                     value={amountStr}
-                                    onChange={(e) => setAmountStr(e.target.value)}
+                                    onChange={(e) =>
+                                        setAmountStr(formatLiveCurrencyInput(e.target.value))
+                                    }
+                                    onBlur={() =>
+                                        setAmountStr((prev) => formatCurrencyOnBlur(prev))
+                                    }
+                                    onFocus={(e) => e.target.select()}
                                     className="w-full text-2xl font-black text-slate-900 focus:outline-none tabular-nums"
                                 />
                             </div>

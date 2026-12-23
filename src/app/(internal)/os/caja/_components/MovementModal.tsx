@@ -22,7 +22,11 @@ import {
     CajaMovementType,
     COBRO_CATEGORIES,
     GASTO_CATEGORIES,
+    formatCurrencyOnBlur,
+    formatLiveCurrencyInput,
     formatMXN,
+    numberToCurrencyInput,
+    parseCurrencyInput,
 } from "@/types/caja";
 import { compressImage, blobToBase64 } from "@/lib/image-utils";
 
@@ -84,7 +88,7 @@ export default function MovementModal({
 
         if (editingMovement) {
             setType(editingMovement.type);
-            setAmountStr(String(editingMovement.amount));
+            setAmountStr(numberToCurrencyInput(editingMovement.amount));
             setConcept(editingMovement.concept);
             setCategory(editingMovement.category);
             setVehiclePlate(editingMovement.vehiclePlate || "");
@@ -205,8 +209,8 @@ export default function MovementModal({
             if (builtConcept && !concept.trim()) {
                 setConcept(builtConcept);
             }
-            if (cost && (!amountStr || Number(amountStr) <= 0)) {
-                setAmountStr(String(cost));
+            if (cost && (!amountStr || parseCurrencyInput(amountStr) <= 0 || isNaN(parseCurrencyInput(amountStr)))) {
+                setAmountStr(numberToCurrencyInput(Number(cost)));
             }
             setAiHint(
                 `Detectado: ${builtConcept || "Ticket"}${cost ? ` (${formatMXN(cost)})` : ""}`
@@ -222,7 +226,7 @@ export default function MovementModal({
         e.preventDefault();
         setError(null);
 
-        const numericAmount = parseFloat(amountStr.replace(/,/g, ""));
+        const numericAmount = parseCurrencyInput(amountStr);
         if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
             setError("Ingresa un monto en efectivo mayor a $0.");
             return;
@@ -294,10 +298,11 @@ export default function MovementModal({
     if (!isOpen) return null;
 
     const isCobro = type === "COBRO";
+    const parsedEditAmount = parseCurrencyInput(amountStr);
     const amountChangedOnEdit =
         editingMovement &&
-        Number.isFinite(parseFloat(amountStr)) &&
-        Math.abs(parseFloat(amountStr) - editingMovement.amount) >= 0.01;
+        Number.isFinite(parsedEditAmount) &&
+        Math.abs(parsedEditAmount - editingMovement.amount) >= 0.01;
 
     return (
         <AnimatePresence>
@@ -386,20 +391,24 @@ export default function MovementModal({
                                 }`}
                             >
                                 <span
-                                    className={`text-2xl font-black mr-2 ${
+                                    className={`text-2xl font-black mr-1.5 select-none ${
                                         isCobro ? "text-emerald-600" : "text-rose-600"
                                     }`}
                                 >
                                     {isCobro ? "+$" : "-$"}
                                 </span>
                                 <input
-                                    type="number"
+                                    type="text"
                                     inputMode="decimal"
-                                    step="0.01"
-                                    min="0"
                                     placeholder="0.00"
                                     value={amountStr}
-                                    onChange={(e) => setAmountStr(e.target.value)}
+                                    onChange={(e) =>
+                                        setAmountStr(formatLiveCurrencyInput(e.target.value))
+                                    }
+                                    onBlur={() =>
+                                        setAmountStr((prev) => formatCurrencyOnBlur(prev))
+                                    }
+                                    onFocus={(e) => e.target.select()}
                                     autoFocus={!editingMovement}
                                     className="w-full bg-transparent text-3xl font-black text-slate-900 placeholder:text-slate-300 focus:outline-none tabular-nums"
                                 />

@@ -10,7 +10,6 @@ import {
     Camera,
     Image as ImageIcon,
     Loader2,
-    Sparkles,
     Trash2,
     Search,
     Check,
@@ -24,7 +23,6 @@ import {
     GASTO_CATEGORIES,
     formatCurrencyOnBlur,
     formatLiveCurrencyInput,
-    formatMXN,
     numberToCurrencyInput,
     parseCurrencyInput,
 } from "@/types/caja";
@@ -75,15 +73,12 @@ export default function MovementModal({
     const [editReason, setEditReason] = useState("");
 
     const [isUploading, setIsUploading] = useState(false);
-    const [isAnalyzingAI, setIsAnalyzingAI] = useState(false);
-    const [aiHint, setAiHint] = useState<string | null>(null);
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
         if (!isOpen) return;
         setError(null);
-        setAiHint(null);
         setVehicleQuery("");
 
         if (editingMovement) {
@@ -147,7 +142,6 @@ export default function MovementModal({
 
         setIsUploading(true);
         setError(null);
-        setAiHint(null);
 
         try {
             const { blob, actualFormat } = await compressImage(file, {
@@ -184,41 +178,6 @@ export default function MovementModal({
         } finally {
             setIsUploading(false);
             e.target.value = "";
-        }
-    };
-
-    const handleAnalyzeReceiptWithAI = async () => {
-        if (!photoUrl || isAnalyzingAI) return;
-        setIsAnalyzingAI(true);
-        setAiHint(null);
-        setError(null);
-
-        try {
-            const res = await fetch("/api/os/tickets/analyze", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ imageUrl: photoUrl, type: "refaccion" }),
-            });
-            const json = await res.json();
-            if (!res.ok || !json.success || !json.data) {
-                throw new Error(json.error || "No se pudieron leer datos del recibo");
-            }
-
-            const { supplier, description, cost } = json.data;
-            const builtConcept = [supplier, description].filter(Boolean).join(" - ");
-            if (builtConcept && !concept.trim()) {
-                setConcept(builtConcept);
-            }
-            if (cost && (!amountStr || parseCurrencyInput(amountStr) <= 0 || isNaN(parseCurrencyInput(amountStr)))) {
-                setAmountStr(numberToCurrencyInput(Number(cost)));
-            }
-            setAiHint(
-                `Detectado: ${builtConcept || "Ticket"}${cost ? ` (${formatMXN(cost)})` : ""}`
-            );
-        } catch (err: any) {
-            setError(err?.message || "No se pudo leer el recibo automáticamente. Llénalo manual.");
-        } finally {
-            setIsAnalyzingAI(false);
         }
     };
 
@@ -622,10 +581,7 @@ export default function MovementModal({
                                         />
                                         <button
                                             type="button"
-                                            onClick={() => {
-                                                setPhotoUrl("");
-                                                setAiHint(null);
-                                            }}
+                                            onClick={() => setPhotoUrl("")}
                                             className="absolute top-2 right-2 p-2 bg-rose-600 hover:bg-rose-700 text-white rounded-full shadow-lg cursor-pointer"
                                             title="Quitar foto"
                                         >
@@ -637,31 +593,7 @@ export default function MovementModal({
                                         <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
                                             <Check size={13} /> Foto guardada en la nube
                                         </span>
-                                        <button
-                                            type="button"
-                                            onClick={handleAnalyzeReceiptWithAI}
-                                            disabled={isAnalyzingAI}
-                                            className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                                        >
-                                            {isAnalyzingAI ? (
-                                                <>
-                                                    <Loader2 size={12} className="animate-spin" />
-                                                    Leyendo ticket...
-                                                </>
-                                            ) : (
-                                                <>
-                                                    <Sparkles size={12} />
-                                                    Autocompletar con IA
-                                                </>
-                                            )}
-                                        </button>
                                     </div>
-
-                                    {aiHint && (
-                                        <p className="text-[11px] font-semibold text-indigo-700 bg-indigo-50/70 px-2.5 py-1.5 rounded-lg">
-                                            {aiHint}
-                                        </p>
-                                    )}
                                 </div>
                             ) : (
                                 <div className="grid grid-cols-2 gap-2">
